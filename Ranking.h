@@ -15,11 +15,11 @@ enum class RankOrder { Desc, Asc };
 // 一条排名结果
 struct RankEntry {
     const Student* student;   // 学生档案指针
-    int total;                // 已录入科目总分
-    int courseCount;          // 已录入科目门数
-    double average;           // 平均分
-    int courseScore;          // 单科成绩（单科排名时有效；总分排名为 -1）
-    int rank;                 // 名次，同分并列
+    int total;                 // 已录入科目总分
+    int courseCount;           // 已录入科目门数
+    double average;            // 平均分
+    int courseScore;           // 单科成绩（单科排名时有效；总分排名为 -1）
+    int rank;                  // 名次，同分并列
 };
 
 // 计算班级排名。

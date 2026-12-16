@@ -56,22 +56,39 @@ static void seedIfEmpty(UserRepository& users, StudentRepository& students,
     }
 }
 
+// 单科绩点换算：60 分以下记 0；60~100 线性映射到 0~4.0
+static double scoreToGpa(int score) {
+    if (score < 60 || score > 100) return 0.0;
+    return static_cast<double>(score - 60) / 40.0 * 4.0;
+}
+
 static void showScores(const Student& s, const CourseRepository& courses,
                        const ScoreRepository& scores) {
     int total = 0, n = 0;
+    double creditSum = 0.0;   // 已录入科目的学分合计
+    double gpaSum = 0.0;      // 单科绩点 × 学分 的累计
+    std::cout << std::fixed << std::setprecision(2);
     std::cout << "学号 " << s.id << "  姓名 " << s.name << "  班级 " << s.classId << "\n";
     for (const auto& c : courses.all()) {
         const Score* sc = scores.find(s.id, c.courseId);
         if (sc) {
-            std::cout << "  " << c.courseId << " " << c.name << "：" << sc->score << "\n";
+            double gpa = scoreToGpa(sc->score);
+            std::cout << "  " << c.courseId << " " << c.name << "：" << sc->score
+                      << "（绩点 " << gpa << "）\n";
             total += sc->score;
             ++n;
+            creditSum += c.credit;
+            gpaSum += gpa * c.credit;
         } else {
             std::cout << "  " << c.courseId << " " << c.name << "：未录入\n";
         }
     }
     if (n > 0) {
-        std::cout << "  总分：" << total << "  平均分：" << static_cast<double>(total) / n << "\n";
+        double average = static_cast<double>(total) / n;
+        double gpa = creditSum > 0 ? gpaSum / creditSum : 0.0;
+        std::cout << std::fixed << std::setprecision(2)
+                  << "  总分：" << total << "  平均分：" << average
+                  << "  总绩点：" << gpa << "\n";
     }
 }
 

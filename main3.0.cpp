@@ -2,7 +2,11 @@
 #include <string>
 #include <vector>
 #include <iomanip>
+#ifdef _WIN32
+#include <direct.h>
+#else
 #include <sys/stat.h>
+#endif
 
 #include "Common.h"
 #include "UserRepository.h"
@@ -13,11 +17,16 @@
 #include "PasswordHasher.h"
 #include "LogService.h"
 #include "Ranking.h"
+#include "Distribution.h"
 
 using namespace sms;
 
 static void ensureDataDir() {
+#ifdef _WIN32
+    _mkdir("data");
+#else
     mkdir("data", 0755);
+#endif
 }
 
 static void seedIfEmpty(UserRepository& users, StudentRepository& students,
@@ -135,7 +144,7 @@ static void teacherMenu(const User& me,
     while (true) {
         std::cout << "\n--- 教师菜单（" << me.name << " / 班级 " << me.classId << "）---\n";
         std::cout << "1. 查看本班成绩  2. 录入/修改成绩  3. 按学号查询\n";
-        std::cout << "4. 班级总分/平均分排名  5. 单科排名  0. 返回\n";
+        std::cout << "4. 班级总分/平均分排名  5. 单科排名  6. 分数段分布  0. 返回\n";
         std::string choice = readLine("请选择：");
 
         if (choice == "0") return;
@@ -166,6 +175,18 @@ static void teacherMenu(const User& me,
             RankOrder order = askRankOrder();
             auto rank = buildClassRank(list, scores, cid, order);
             printRank(rank, true);
+        } else if (choice == "6") {
+            auto list = students.byClass(me.classId);
+            if (list.empty()) { std::cout << "本班暂无学生档案。\n"; continue; }
+            std::string cid = readLine("课程编号（直接回车统计全部科目）：");
+            ScoreDistribution d;
+            if (cid.empty()) {
+                d = buildAllDistribution(list, scores);
+            } else {
+                if (!courses.find(cid)) { std::cout << "找不到该课程。\n"; continue; }
+                d = buildCourseDistribution(list, scores, cid);
+            }
+            printDistribution(d);
         } else if (choice == "2") {
             std::string sid = readLine("请输入学生学号：");
             const Student* s = students.find(sid);

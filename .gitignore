@@ -8,3 +8,7 @@
 *.exe
 build/
 cmake-build-*/
+
+# 正式程序的本地数据和输出
+/data/
+/demo-data/

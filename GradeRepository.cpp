@@ -1,41 +1,13 @@
 #include "Grade.h"
 
 #include "Common.h"
+#include "InputValidation.h"
 
+#include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace sms {
-namespace {
-
-std::vector<std::string> splitFields(const std::string& line) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (const char ch : line) {
-        if (ch == '|') {
-            out.push_back(cur);
-            cur.clear();
-        } else {
-            cur.push_back(ch);
-        }
-    }
-    out.push_back(cur);
-    return out;
-}
-
-bool parseScore(const std::string& s, int& score) {
-    if (s.empty()) return false;
-    for (const char ch : s)
-        if (ch < '0' || ch > '9') return false;
-    try {
-        score = std::stoi(s);
-    } catch (...) {
-        return false;
-    }
-    return score >= 0 && score <= 100;
-}
-
-}  // namespace
-
 bool isValidScore(int score) { return score >= 0 && score <= 100; }
 
 GradeRepository::GradeRepository(std::string path) : path_(std::move(path)) {}
@@ -43,7 +15,10 @@ GradeRepository::GradeRepository(std::string path) : path_(std::move(path)) {}
 bool GradeRepository::load() {
     grades_.clear();
     std::ifstream in(path_);
-    if (!in) return true;
+    if (!in) {
+        std::error_code error;
+        return !std::filesystem::exists(path_, error) && !error;
+    }
 
     std::string line;
     while (std::getline(in, line)) {
@@ -52,22 +27,22 @@ bool GradeRepository::load() {
         if (line.empty() || line[0] == '#') continue;
 
         const auto f = splitFields(line);
-        if (f.size() != 3) continue;
+        if (f.size() != 3) return false;
         int score = 0;
-        if (!parseScore(trim(f[2]), score)) continue;
-        grades_.push_back({trim(f[0]), trim(f[1]), score});
+        if (!parseIntInRange(trim(f[2]), 0, 100, score)) return false;
+        const std::string student = trim(f[0]), subject = trim(f[1]);
+        if (find(student, subject) || !upsert({student, subject, score})) return false;
     }
-    return true;
+    return in.eof();
 }
 
 bool GradeRepository::save() const {
-    std::ofstream out(path_, std::ios::trunc);
-    if (!out) return false;
-    out << "# 成绩表 | studentId|subject|score  （成绩 0-100 整数）\n";
+    std::ostringstream out;
+    out << "# 学号|课程编号|成绩\n";
     for (const auto& g : grades_) {
         out << g.studentId << '|' << g.subject << '|' << g.score << '\n';
     }
-    return static_cast<bool>(out);
+    return writeTextFile(path_, out.str());
 }
 
 const Grade* GradeRepository::find(const std::string& studentId,
@@ -75,6 +50,14 @@ const Grade* GradeRepository::find(const std::string& studentId,
     for (const auto& g : grades_)
         if (g.studentId == studentId && g.subject == subject) return &g;
     return nullptr;
+}
+
+std::vector<const Grade*> GradeRepository::byStudent(const std::string& studentId) const {
+    std::vector<const Grade*> found;
+    for (const auto& grade : grades_) {
+        if (grade.studentId == studentId) found.push_back(&grade);
+    }
+    return found;
 }
 
 bool GradeRepository::upsert(const Grade& g) {
@@ -103,22 +86,56 @@ SubjectRepository::SubjectRepository(std::string path) : path_(std::move(path)) 
 
 bool SubjectRepository::load() {
     subjects_.clear();
+    courses_.clear();
     std::ifstream in(path_);
-    if (!in) return true;
+    if (!in) {
+        std::error_code error;
+        return !std::filesystem::exists(path_, error) && !error;
+    }
 
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         line = trim(line);
         if (line.empty() || line[0] == '#') continue;
-        subjects_.push_back(line);
+        const auto fields = splitFields(line);
+        CourseDetails course{trim(fields[0]), trim(fields[0]), 1};
+        if (fields.size() == 3) {
+            course.name = trim(fields[1]);
+            if (!parseNonNegativeNumber(trim(fields[2]), course.credit)) return false;
+        } else if (fields.size() != 1) {
+            return false;
+        }
+        if (course.id.empty() || course.name.empty() || contains(course.id)) return false;
+        subjects_.push_back(course.id);
+        courses_.push_back(course);
     }
-    return true;
+    return in.eof();
+}
+
+const CourseDetails* SubjectRepository::find(const std::string& idOrName) const {
+    const CourseDetails* nameMatch = nullptr;
+    bool ambiguous = false;
+    for (const auto& course : courses_) {
+        if (course.id == idOrName) return &course;
+        if (course.name == idOrName) {
+            if (nameMatch) ambiguous = true;
+            nameMatch = &course;
+        }
+    }
+    return ambiguous ? nullptr : nameMatch;
+}
+
+std::string SubjectRepository::label(const std::string& id) const {
+    const auto* course = find(id);
+    if (!course || course->id == course->name) return id;
+    return id + " " + course->name;
 }
 
 bool SubjectRepository::contains(const std::string& subject) const {
-    for (const auto& s : subjects_)
-        if (s == subject) return true;
+    for (const auto& id : subjects_) {
+        if (id == subject) return true;
+    }
     return false;
 }
 

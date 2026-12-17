@@ -1,34 +1,15 @@
 #include "GradeImporter.h"
 
 #include "Common.h"
+#include "InputValidation.h"
 #include "Student.h"
 
+#include <algorithm>
 #include <fstream>
+#include <utility>
 
 namespace sms {
 namespace {
-
-std::vector<std::string> splitFields(const std::string& line) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (const char ch : line) {
-        if (ch == '|') {
-            out.push_back(cur);
-            cur.clear();
-        } else {
-            cur.push_back(ch);
-        }
-    }
-    out.push_back(cur);
-    return out;
-}
-
-bool allDigits(const std::string& s) {
-    if (s.empty()) return false;
-    for (const char ch : s)
-        if (ch < '0' || ch > '9') return false;
-    return true;
-}
 
 std::string linePrefix(int lineNo) {
     return "第 " + std::to_string(lineNo) + " 行：";
@@ -38,8 +19,9 @@ std::string linePrefix(int lineNo) {
 
 GradeImporter::GradeImporter(GradeRepository& grades,
                              const StudentRepository& students,
-                             const SubjectRepository& subjects)
-    : grades_(grades), students_(students), subjects_(subjects) {}
+                             const SubjectRepository& subjects,
+                             std::vector<std::string> classIds)
+    : grades_(grades), students_(students), subjects_(subjects), classIds_(std::move(classIds)) {}
 
 GradeImportResult GradeImporter::importFromFile(const std::string& path) {
     GradeImportResult result;
@@ -49,6 +31,7 @@ GradeImportResult GradeImporter::importFromFile(const std::string& path) {
         return result;
     }
 
+    GradeRepository pending = grades_;
     std::string line;
     int lineNo = 0;
     while (std::getline(in, line)) {
@@ -69,43 +52,28 @@ GradeImportResult GradeImporter::importFromFile(const std::string& path) {
         const std::string subject = trim(f[1]);
         const std::string scoreText = trim(f[2]);
 
-        if (!students_.find(id)) {
+        const Student* student = students_.find(id);
+        if (!student || (!classIds_.empty() &&
+            std::find(classIds_.begin(), classIds_.end(), student->classId) == classIds_.end())) {
             ++result.failed;
-            result.errors.push_back(linePrefix(lineNo) + "学号不存在：" + id);
+            result.errors.push_back(linePrefix(lineNo) + "学号不存在或不在可管理班级：" + id);
             continue;
         }
-        if (!subjects_.all().empty() && !subjects_.contains(subject)) {
+        const CourseDetails* course = subjects_.find(subject);
+        if (!course) {
             ++result.failed;
-            result.errors.push_back(linePrefix(lineNo) + "科目不在科目表中：" + subject);
+            result.errors.push_back(linePrefix(lineNo) + "课程不存在或名称不唯一：" + subject);
             continue;
         }
-        if (subject.empty()) {
+        int score;
+        if (!parseIntInRange(scoreText, 0, 100, score)) {
             ++result.failed;
-            result.errors.push_back(linePrefix(lineNo) + "科目不能为空");
-            continue;
-        }
-        if (!allDigits(scoreText)) {
-            ++result.failed;
-            result.errors.push_back(linePrefix(lineNo) + "成绩必须是非负整数：" + scoreText);
-            continue;
-        }
-
-        int score = 0;
-        try {
-            score = std::stoi(scoreText);
-        } catch (...) {
-            ++result.failed;
-            result.errors.push_back(linePrefix(lineNo) + "成绩数值过大：" + scoreText);
-            continue;
-        }
-        if (!isValidScore(score)) {
-            ++result.failed;
-            result.errors.push_back(linePrefix(lineNo) + "成绩超出 0-100 范围：" + scoreText);
+            result.errors.push_back(linePrefix(lineNo) + "成绩必须是 0 到 100 的整数：" + scoreText);
             continue;
         }
 
-        const bool existed = grades_.find(id, subject) != nullptr;
-        if (!grades_.upsert({id, subject, score})) {
+        const bool existed = pending.find(id, course->id) != nullptr;
+        if (!pending.upsert({id, course->id, score})) {
             ++result.failed;
             result.errors.push_back(linePrefix(lineNo) + "写入失败");
             continue;
@@ -114,8 +82,13 @@ GradeImportResult GradeImporter::importFromFile(const std::string& path) {
         else ++result.added;
     }
 
-    if (result.added + result.updated > 0 && !grades_.save()) {
-        result.errors.push_back("保存失败，请检查 data/grades.txt 是否可写。");
+    if (!in.eof() || (result.added + result.updated > 0 && !pending.save())) {
+        result.errors.push_back("批量导入未保存，请检查导入文件和 scores.txt。");
+        result.failed += result.added + result.updated;
+        result.added = 0;
+        result.updated = 0;
+    } else {
+        grades_ = std::move(pending);
     }
     return result;
 }

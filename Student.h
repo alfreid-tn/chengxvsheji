@@ -15,6 +15,8 @@ struct Student {
     std::string phone;
 };
 
+bool validateStudent(const Student& student, std::string& error);
+
 class StudentRepository {
 public:
     explicit StudentRepository(std::string path);

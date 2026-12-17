@@ -17,7 +17,8 @@ public:
                    const GradeRepository& grades,
                    const SubjectRepository& subjects,
                    std::string exportRoot,
-                   const OperationLog* log);
+                   const OperationLog* log,
+                   std::vector<std::string> classIds = {});
 
     // 以下方法返回生成文件的路径；失败返回空字符串
     std::string exportStudentInfo(const std::string& stamp);
@@ -40,6 +41,7 @@ private:
     const SubjectRepository& subjects_;
     std::string exportRoot_;
     const OperationLog* log_;
+    std::vector<std::string> classIds_;
 };
 
 }  // namespace sms

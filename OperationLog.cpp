@@ -14,21 +14,6 @@ std::string sanitize(std::string s) {
     return trim(s);
 }
 
-std::vector<std::string> splitFields(const std::string& line) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (const char ch : line) {
-        if (ch == '|') {
-            out.push_back(cur);
-            cur.clear();
-        } else {
-            cur.push_back(ch);
-        }
-    }
-    out.push_back(cur);
-    return out;
-}
-
 }  // namespace
 
 OperationLog::OperationLog(std::string path) : path_(std::move(path)) {}

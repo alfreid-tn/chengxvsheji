@@ -15,6 +15,10 @@ std::string readLine(const std::string& prompt);
 
 // 去首尾空白
 std::string trim(const std::string& s);
+std::vector<std::string> splitFields(const std::string& line);
+
+// 先写临时文件，完整写入后再替换正式文件。
+bool writeTextFile(const std::string& path, const std::string& text);
 
 // 当前本地时间 "YYYY-MM-DD HH:MM:SS"
 std::string nowTimestamp();

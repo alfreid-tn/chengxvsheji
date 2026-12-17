@@ -15,7 +15,7 @@ struct User {
     std::string name;       // 姓名（冗余存一份，便于登录后直接显示）
     Role role = Role::Unknown;
     std::string salt;       // 十六进制随机盐
-    std::string pwdHash;    // SHA-256(salt + 明文) 的十六进制
+    std::string pwdHash;    // 带算法版本的密码哈希，兼容旧记录
     bool active = true;     // false = 被禁用，禁止登录
     std::string createdAt;  // 建号时间 "YYYY-MM-DD HH:MM:SS"
 };

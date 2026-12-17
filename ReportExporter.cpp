@@ -1,4 +1,6 @@
 #include "ReportExporter.h"
+#include "ClassStats.h"
+#include "Common.h"
 
 #include "Common.h"
 #include "OperationLog.h"
@@ -65,9 +67,9 @@ ReportExporter::ReportExporter(const StudentRepository& students,
                                const GradeRepository& grades,
                                const SubjectRepository& subjects,
                                std::string exportRoot,
-                               const OperationLog* log)
+                               const OperationLog* log, std::vector<std::string> classIds)
     : students_(students), grades_(grades), subjects_(subjects),
-      exportRoot_(std::move(exportRoot)), log_(log) {}
+      exportRoot_(std::move(exportRoot)), log_(log), classIds_(std::move(classIds)) {}
 
 std::vector<std::string> ReportExporter::subjectList() const {
     std::vector<std::string> out = subjects_.all();
@@ -88,20 +90,17 @@ std::string ReportExporter::writeReport(const std::string& category,
     const std::string dir = exportRoot_ + "/" + date + "/" + category;
     if (!ensureDir(dir)) return "";
     const std::string path = dir + "/" + category + "_" + stamp + ".txt";
-    std::ofstream out(path, std::ios::trunc);
-    if (!out) return "";
-    out << content;
-    if (!out) return "";
-    return path;
+    return writeTextFile(path, content) ? path : "";
 }
 
 std::string ReportExporter::exportStudentInfo(const std::string& stamp) {
     std::ostringstream oss;
     oss << "报表名称：学生信息表\n"
         << "生成时间：" << readableTime(stamp) << "\n"
-        << "学生总数：" << students_.all().size() << "\n"
+        << "学生总数：" << students_.inClasses(classIds_).size() << "\n"
         << "学号|姓名|性别|年级|班级|联系方式\n";
-    for (const auto& s : students_.all()) {
+    for (const auto* student : students_.inClasses(classIds_)) {
+        const auto& s = *student;
         oss << s.id << '|' << s.name << '|' << s.gender << '|' << s.grade << '|'
             << s.classId << '|' << s.phone << '\n';
     }
@@ -115,10 +114,11 @@ std::string ReportExporter::exportGradeSheet(const std::string& stamp) {
         << "生成时间：" << readableTime(stamp) << "\n"
         << "说明：平均分按已录入科目计算；未录入显示“未录入”。\n"
         << "学号|姓名|班级";
-    for (const auto& sub : subs) oss << '|' << sub;
+    for (const auto& sub : subs) oss << '|' << subjects_.label(sub);
     oss << "|总分|平均分\n";
 
-    for (const auto& s : students_.all()) {
+    for (const auto* student : students_.inClasses(classIds_)) {
+        const auto& s = *student;
         int total = 0;
         int count = 0;
         oss << s.id << '|' << s.name << '|' << s.classId;
@@ -146,7 +146,8 @@ std::string ReportExporter::exportRanking(const std::string& stamp) {
         << "说明：总分/平均分排名按已录入成绩汇总；同分并列名次。\n\n";
 
     std::vector<StudentRank> rows;
-    for (const auto& s : students_.all()) {
+    for (const auto* student : students_.inClasses(classIds_)) {
+        const auto& s = *student;
         StudentRank r{s.id, s.name, s.classId, 0, 0};
         for (const auto& g : grades_.all()) {
             if (g.studentId == s.id) {
@@ -196,7 +197,8 @@ std::string ReportExporter::exportRanking(const std::string& stamp) {
             int score;
         };
         std::vector<SubRow> list;
-        for (const auto& s : students_.all()) {
+        for (const auto* student : students_.inClasses(classIds_)) {
+            const auto& s = *student;
             const Grade* g = grades_.find(s.id, sub);
             if (g) list.push_back({s.id, s.name, s.classId, g->score});
         }
@@ -204,7 +206,7 @@ std::string ReportExporter::exportRanking(const std::string& stamp) {
             if (a.score != b.score) return a.score > b.score;
             return a.id < b.id;
         });
-        oss << "\n【单科排名 - " << sub << "】\n排名|学号|姓名|班级|成绩\n";
+        oss << "\n【单科排名 - " << subjects_.label(sub) << "】\n排名|学号|姓名|班级|成绩\n";
         int lastSubjectRank = 0;
         for (size_t i = 0; i < list.size(); ++i) {
             int rank = static_cast<int>(i) + 1;
@@ -225,16 +227,18 @@ std::string ReportExporter::exportStatistics(const std::string& stamp) {
         << "说明：及格线 60 分；及格率 = 及格人数 / 已录入人数。\n\n";
 
     std::vector<std::string> classes;
-    for (const auto& s : students_.all())
-        if (std::find(classes.begin(), classes.end(), s.classId) == classes.end())
-            classes.push_back(s.classId);
+    for (const auto* student : students_.inClasses(classIds_)) {
+        const auto& cls = student->classId;
+        if (std::find(classes.begin(), classes.end(), cls) == classes.end()) classes.push_back(cls);
+    }
     std::sort(classes.begin(), classes.end());
 
     for (const auto& cls : classes) {
         int studentCount = 0;
         int gradeCount = 0;
         double sum = 0;
-        for (const auto& s : students_.all()) {
+        for (const auto* student : students_.inClasses(classIds_)) {
+            const auto& s = *student;
             if (s.classId != cls) continue;
             ++studentCount;
             for (const auto& g : grades_.all()) {
@@ -251,23 +255,19 @@ std::string ReportExporter::exportStatistics(const std::string& stamp) {
         oss << "科目|已录入人数|平均分|最高分|最低分|及格人数|不及格人数|及格率\n";
 
         for (const auto& sub : subs) {
-            int n = 0, sumScore = 0, maxScore = -1, minScore = 101, pass = 0;
-            for (const auto& s : students_.all()) {
-                if (s.classId != cls) continue;
-                const Grade* g = grades_.find(s.id, sub);
-                if (!g) continue;
-                ++n;
-                sumScore += g->score;
-                maxScore = std::max(maxScore, g->score);
-                minScore = std::min(minScore, g->score);
-                if (g->score >= 60) ++pass;
+            std::vector<int> values;
+            for (const auto* student : students_.inClasses({cls})) {
+                const Grade* grade = grades_.find(student->id, sub);
+                if (grade) values.push_back(grade->score);
             }
-            if (n == 0) {
-                oss << sub << "|0|—|—|—|0|0|—\n";
+            ClassStats stats;
+            oss << subjects_.label(sub) << '|';
+            if (!calculateClassStats(values, stats)) {
+                oss << "0|—|—|—|0|0|—\n";
             } else {
-                oss << sub << '|' << n << '|' << fmt2(static_cast<double>(sumScore) / n) << '|'
-                    << maxScore << '|' << minScore << '|' << pass << '|' << (n - pass) << '|'
-                    << fmt2(100.0 * pass / n) << "%\n";
+                oss << stats.count << '|' << fmt2(stats.average) << '|'
+                    << stats.highest << '|' << stats.lowest << '|' << stats.passCount << '|'
+                    << stats.failCount << '|' << fmt2(stats.passRatePercent) << "%\n";
             }
         }
         oss << '\n';
@@ -276,7 +276,8 @@ std::string ReportExporter::exportStatistics(const std::string& stamp) {
 }
 
 std::string ReportExporter::exportLogs(const std::string& stamp) {
-    const auto entries = log_ ? log_->all() : std::vector<LogEntry>{};
+    if (!log_) return "";
+    const auto entries = log_->all();
     std::ostringstream oss;
     oss << "报表名称：操作日志\n"
         << "生成时间：" << readableTime(stamp) << "\n"

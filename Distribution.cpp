@@ -41,12 +41,12 @@ ScoreDistribution makeEmpty() {
 }  // namespace
 
 ScoreDistribution buildCourseDistribution(const std::vector<const Student*>& students,
-                                          const ScoreRepository& scores,
+                                          const GradeRepository& scores,
                                           const std::string& courseId) {
     ScoreDistribution d = makeEmpty();
 
     for (const Student* s : students) {
-        const Score* sc = scores.find(s->id, courseId);
+        const Grade* sc = scores.find(s->id, courseId);
         if (!sc) continue;  // 缺该科成绩，不计入
         int band = bandOf(sc->score);
         if (band < 0) continue;
@@ -57,12 +57,12 @@ ScoreDistribution buildCourseDistribution(const std::vector<const Student*>& stu
 }
 
 ScoreDistribution buildAllDistribution(const std::vector<const Student*>& students,
-                                       const ScoreRepository& scores) {
+                                       const GradeRepository& scores) {
     ScoreDistribution d = makeEmpty();
 
     for (const Student* s : students) {
-        std::vector<const Score*> list = scores.byStudent(s->id);
-        for (const Score* sc : list) {
+        std::vector<const Grade*> list = scores.byStudent(s->id);
+        for (const Grade* sc : list) {
             int band = bandOf(sc->score);
             if (band < 0) continue;
             d.bands[band].count++;

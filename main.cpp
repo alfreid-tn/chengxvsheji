@@ -1,28 +1,34 @@
 #include "AccountAdmin.h"
+#include "AdminTools.h"
+#include "AppData.h"
 #include "AuthService.h"
 #include "ClassInfo.h"
 #include "Common.h"
 #include "Grade.h"
 #include "GradeImporter.h"
+#include "GradeMenus.h"
+#include "InputValidation.h"
 #include "OperationLog.h"
 #include "ReportExporter.h"
 #include "Student.h"
 #include "UserRepository.h"
 
 #include <algorithm>
+#include <exception>
+#include <filesystem>
+#include <utility>
 #include <iostream>
 #include <vector>
 
 namespace {
 
+namespace fs = std::filesystem;
+
 int askChoice() {
-    const std::string s = sms::readLine("请选择: ");
-    if (s.empty()) return -1;
-    try {
-        return std::stoi(s);
-    } catch (...) {
-        return -1;  // 非数字输入不崩溃，回到上级菜单
-    }
+    const std::string text = sms::readLine("请选择: ");
+    if (!std::cin) return 0;
+    int choice;
+    return sms::parseIntInRange(text, 0, 12, choice) ? choice : -1;
 }
 
 void logOp(const sms::OperationLog& log, const std::string& id, const std::string& role,
@@ -100,17 +106,40 @@ void showProfile(const sms::StudentRepository& students, const sms::User& me) {
 }
 
 void studentMenu(sms::AuthService& auth, sms::StudentRepository& students,
-                 const sms::User& me, const sms::OperationLog& log) {
+                 const sms::User& me, const sms::OperationLog& log,
+                 const sms::GradeMenus& scores) {
     for (;;) {
         std::cout << "\n===== 学生界面 =====\n"
                   << "  1. 查看个人信息\n"
                   << "  2. 修改登录密码\n"
                   << "  3. 查看我的登录记录\n"
+                  << "  4. 查询本人成绩和绩点\n"
+                  << "  5. 查看本人的班级排名\n"
+                  << "  6. 导出本人全科或单科成绩 TXT\n"
                   << "  0. 返回上级\n";
-        switch (askChoice()) {
-            case 1: showProfile(students, me); break;
+        const sms::Student* student = students.find(me.id);
+        const int choice = askChoice();
+        switch (choice) {
+            case 1:
+                showProfile(students, me);
+                logOp(log, me.id, "学生", "查看个人信息", student ? "成功" : "档案缺失");
+                break;
             case 2: changePasswordFlow(auth, me, log); break;
             case 3: showLoginHistory(auth, me); break;
+            case 4:
+            case 5:
+            case 6:
+                if (!student) {
+                    std::cout << "档案缺失，请联系管理员补录。\n";
+                } else {
+                    if (choice == 4) scores.showStudentGrades(*student);
+                    else if (choice == 5) scores.showStudentRank(*student);
+                    else scores.exportStudentGrades(*student);
+                    if (choice == 4 || choice == 5)
+                        logOp(log, me.id, "学生", choice == 4 ? "查询个人成绩" : "查询个人排名", "本人");
+
+                }
+                break;
             case 0: return;
             default: std::cout << "无效选项。\n"; break;
         }
@@ -139,16 +168,15 @@ void printStudents(const std::vector<const sms::Student*>& list) {
     }
 }
 
-// 取教师的所辖班级；返回 false 表示已配置班级表但该教师没有分配班级
+// 没有分配班级的教师无法访问学生资料或成绩。
 bool teacherScope(const sms::ClassRepository& classes, const sms::User& me,
                   std::vector<std::string>& scope) {
     scope = classes.classesOfTeacher(me.id);
-    return !classes.hasMapping() || !scope.empty();
+    return !scope.empty();
 }
 
 bool inScope(const std::vector<std::string>& scope, const std::string& classId) {
-    return scope.empty() ||
-           std::find(scope.begin(), scope.end(), classId) != scope.end();
+    return std::find(scope.begin(), scope.end(), classId) != scope.end();
 }
 
 std::string readField(const std::string& label, const std::string& current) {
@@ -167,8 +195,6 @@ void teacherListStudents(sms::StudentRepository& students,
         return;
     }
     std::cout << "\n---- 学生列表（所辖班级：" << joinClasses(scope) << "）----\n";
-    if (scope.empty())
-        std::cout << "提示：classes.txt 尚未配置，当前显示全部学生。\n";
     printStudents(students.inClasses(scope));
 }
 
@@ -223,22 +249,36 @@ void teacherEditStudent(sms::StudentRepository& students,
     updated.classId = readField("班级", s->classId);
     updated.phone = readField("联系方式", s->phone);
 
+    if (!std::cin) return;
+    if (!inScope(scope, updated.classId)) {
+        std::cout << "目标班级不在你所辖班级内，请由管理员调整。\n";
+        return;
+    }
     std::string error;
     if (!sms::validateStudent(updated, error)) {
         std::cout << "保存失败：" << error << '\n';
         return;
     }
-    if (!students.update(updated) || !students.save()) {
+    auto pending = students;
+    if (!pending.update(updated) || !pending.save()) {
         std::cout << "保存失败，请检查 data/students.txt 是否可写。\n";
         return;
     }
+    students = std::move(pending);
     std::cout << "已保存。\n";
     logOp(log, me.id, sms::roleToChinese(me.role), "编辑学生信息", "学号 " + id);
 }
 
+void importGrades(sms::GradeRepository& grades, const sms::StudentRepository& students,
+                  const sms::SubjectRepository& subjects, const sms::OperationLog& log,
+                  const sms::User& me, const fs::path& dataDirectory,
+                  const std::vector<std::string>& classIds = {});
+
 void teacherMenu(sms::AuthService& auth, sms::StudentRepository& students,
                  const sms::ClassRepository& classes, const sms::User& me,
-                 const sms::OperationLog& log) {
+                 const sms::OperationLog& log, sms::GradeMenus& scores,
+                 sms::GradeRepository& grades, const sms::SubjectRepository& subjects,
+                 const fs::path& dataDirectory) {
     for (;;) {
         std::cout << "\n===== 教师界面 =====\n"
                   << "  1. 学生列表\n"
@@ -246,13 +286,69 @@ void teacherMenu(sms::AuthService& auth, sms::StudentRepository& students,
                   << "  3. 编辑学生信息\n"
                   << "  4. 修改登录密码\n"
                   << "  5. 查看我的登录记录\n"
+                  << "  6. 录入或修改学生成绩\n"
+                  << "  7. 班级排名\n"
+                  << "  8. 班级单科统计\n"
+                  << "  9. 成绩分布（柱状图和饼图）\n"
+                  << " 10. 批量导入所辖班级成绩\n"
+                  << " 11. 导出所辖班级报表\n"
+                  << " 12. 查询所辖班级成绩和绩点\n"
                   << "  0. 返回上级\n";
-        switch (askChoice()) {
-            case 1: teacherListStudents(students, classes, me); break;
-            case 2: teacherSearchStudents(students, classes, me); break;
+        const int choice = askChoice();
+        switch (choice) {
+            case 1:
+                teacherListStudents(students, classes, me);
+                logOp(log, me.id, "教师", "查看学生列表", "所辖班级");
+                break;
+            case 2:
+                teacherSearchStudents(students, classes, me);
+                logOp(log, me.id, "教师", "检索学生资料", "所辖班级");
+                break;
             case 3: teacherEditStudent(students, classes, me, log); break;
             case 4: changePasswordFlow(auth, me, log); break;
             case 5: showLoginHistory(auth, me); break;
+            case 6:
+            case 7:
+            case 8:
+            case 9:
+            case 10:
+            case 11:
+            case 12: {
+                std::vector<std::string> scope;
+                if (!teacherScope(classes, me, scope)) {
+                    std::cout << "你尚未分配所辖班级，无法访问班级成绩。\n";
+                    break;
+                }
+                if (choice == 6) scores.recordGrade(me, scope);
+                else if (choice == 10) importGrades(grades, students, subjects, log, me, dataDirectory, scope);
+                else if (choice == 11) scores.exportTeacherReports(me, scope);
+                else if (choice == 12) {
+                    const auto key = sms::readLine("学号或姓名（回车列出所辖班级全部成绩）：");
+                    if (!std::cin) return;
+                    const auto list = students.search(key, scope);
+                    if (list.empty()) std::cout << "所辖班级中没有匹配的学生。\n";
+                    for (const auto* student : list) scores.showStudentGrades(*student);
+                    logOp(log, me.id, "教师", "查询学生成绩", "匹配 " + std::to_string(list.size()) + " 人");
+                } else {
+                    std::cout << "所辖班级：" << joinClasses(scope) << '\n';
+                    const std::string cls = scope.size() == 1 ? scope.front()
+                        : sms::readLine("请输入班级编号（回车取消）：");
+                    if (cls.empty()) break;
+                    if (!inScope(scope, cls)) {
+                        std::cout << "该班级不在所辖范围内。\n";
+                        logOp(log, me.id, "教师", "班级成绩访问拒绝", cls);
+                    } else if (choice == 7) {
+                        scores.showClassRank(cls);
+                        logOp(log, me.id, "教师", "查询班级排名", cls);
+                    } else if (choice == 8) {
+                        scores.showClassStats(cls);
+                        logOp(log, me.id, "教师", "查询班级单科统计", cls);
+                    } else {
+                        scores.showClassDistribution(me, cls);
+                    }
+                }
+                break;
+            }
             case 0: return;
             default: std::cout << "无效选项。\n"; break;
         }
@@ -295,10 +391,10 @@ void adminCreateAccount(sms::AccountAdmin& admin, const sms::OperationLog& log,
 }
 
 void adminBatchCreate(sms::AccountAdmin& admin, const sms::OperationLog& log,
-                      const sms::User& me) {
+                      const sms::User& me, const fs::path& dataDirectory) {
     std::cout << "\n---- 批量新增账号 ----\n";
     std::cout << "名单文件每行格式：id|name|role（role 可写 student/teacher 或 学生/教师）\n";
-    const std::string def = sms::resolveDataPath("account_batch.txt");
+    const std::string def = (dataDirectory / "account_batch.txt").string();
     const std::string path = sms::readLine("名单文件路径 [" + def + "]: ");
     const sms::BatchResult r = admin.importFromFile(path.empty() ? def : path);
 
@@ -393,6 +489,10 @@ void adminResetAllPasswords(sms::AccountAdmin& admin, const sms::OperationLog& l
         return;
     }
     const int n = admin.resetAllPasswords();
+    if (n < 0) {
+        std::cout << "重置未保存，请检查 users.txt。\n";
+        return;
+    }
     std::cout << "已重置 " << n << " 个账号，新密码：" << sms::AccountAdmin::initialPassword()
               << "\n";
     logOp(log, me.id, sms::roleToChinese(me.role), "重置全部账号密码",
@@ -401,17 +501,16 @@ void adminResetAllPasswords(sms::AccountAdmin& admin, const sms::OperationLog& l
 
 // ---------------- 进阶需求 1：批量导入 + 报表导出 ----------------
 
-void adminImportGrades(sms::GradeRepository& grades,
-                       const sms::StudentRepository& students,
-                       const sms::SubjectRepository& subjects,
-                       const sms::OperationLog& log,
-                       const sms::User& me) {
+void importGrades(sms::GradeRepository& grades, const sms::StudentRepository& students,
+                  const sms::SubjectRepository& subjects, const sms::OperationLog& log,
+                  const sms::User& me, const fs::path& dataDirectory,
+                  const std::vector<std::string>& classIds) {
     std::cout << "\n---- 批量导入成绩 ----\n";
-    std::cout << "成绩文件每行格式：学号|科目|成绩（0-100 整数），# 开头为注释。\n";
-    const std::string def = sms::resolveDataPath("grade_import.txt");
+    std::cout << "成绩文件每行格式：学号|课程编号或名称|成绩（0-100 整数），# 开头为注释。\n";
+    const std::string def = (dataDirectory / "grade_import.txt").string();
     const std::string path = sms::readLine("成绩文件路径 [" + def + "]: ");
     const std::string used = path.empty() ? def : path;
-    sms::GradeImporter importer(grades, students, subjects);
+    sms::GradeImporter importer(grades, students, subjects, classIds);
     const sms::GradeImportResult r = importer.importFromFile(used);
 
     std::cout << "\n批量导入结果：新增 " << r.added << " 条，更新 " << r.updated
@@ -490,13 +589,28 @@ struct AdminServices {
     sms::AccountAdmin& admin;
     sms::AuthService& auth;
     sms::GradeRepository& grades;
-    const sms::StudentRepository& students;
-    const sms::SubjectRepository& subjects;
+    sms::StudentRepository& students;
+    sms::SubjectRepository& subjects;
+    sms::ClassRepository& classes;
+    sms::UserRepository& users;
     sms::ReportExporter& exporter;
     const sms::OperationLog& log;
+    const fs::path& dataDirectory;
+
+    bool reload() {
+        if (!users.load() || !students.load() || !classes.load() ||
+            !subjects.load() || !grades.load()) return false;
+        for (const auto& grade : grades.all()) {
+            if (!students.find(grade.studentId) || !subjects.contains(grade.subject)) {
+                std::cerr << "scores.txt 引用了不存在的学号或课程编号。\n";
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
-void adminMenu(AdminServices& svc, const sms::User& me) {
+bool adminMenu(AdminServices& svc, const sms::User& me) {
     for (;;) {
         std::cout << "\n===== 超级管理员界面 =====\n"
                   << "  1. 查看全部账号\n"
@@ -510,76 +624,115 @@ void adminMenu(AdminServices& svc, const sms::User& me) {
                   << "  9. 导出报表\n"
                   << " 10. 修改登录密码\n"
                   << " 11. 查看我的登录记录\n"
+                  << " 12. 数据维护、日志和备份\n"
                   << "  0. 返回上级\n";
         switch (askChoice()) {
-            case 1: adminListAccounts(svc.admin); break;
+            case 1:
+                adminListAccounts(svc.admin);
+                logOp(svc.log, me.id, "管理员", "查看账号列表", "成功");
+                break;
             case 2: adminCreateAccount(svc.admin, svc.log, me); break;
-            case 3: adminBatchCreate(svc.admin, svc.log, me); break;
+            case 3: adminBatchCreate(svc.admin, svc.log, me, svc.dataDirectory); break;
             case 4: adminRemoveAccount(svc.admin, svc.log, me); break;
             case 5: adminToggleAccount(svc.admin, svc.log, me); break;
             case 6: adminResetOnePassword(svc.admin, svc.log, me); break;
             case 7: adminResetAllPasswords(svc.admin, svc.log, me); break;
-            case 8: adminImportGrades(svc.grades, svc.students, svc.subjects, svc.log, me); break;
+            case 8: importGrades(svc.grades, svc.students, svc.subjects, svc.log, me, svc.dataDirectory); break;
             case 9: adminReportMenu(svc.exporter, svc.log, me); break;
             case 10: changePasswordFlow(svc.auth, me, svc.log); break;
             case 11: showLoginHistory(svc.auth, me); break;
-            case 0: return;
+            case 12: {
+                const bool restored = sms::runAdminTools(me, svc.dataDirectory.string(), std::cin, std::cout);
+                if (!svc.reload()) return false;
+                if (restored) return true;
+                break;
+            }
+            case 0: return true;
             default: std::cout << "无效选项。\n"; break;
         }
     }
 }
 
-}  // namespace
-
-int main() {
-    sms::initConsole();
-
-    sms::UserRepository users(sms::resolveDataPath("users.txt"));
-    sms::StudentRepository students(sms::resolveDataPath("students.txt"));
-    sms::ClassRepository classes(sms::resolveDataPath("classes.txt"));
-    sms::GradeRepository grades(sms::resolveDataPath("grades.txt"));
-    sms::SubjectRepository subjects(sms::resolveDataPath("subjects.txt"));
-    sms::OperationLog log(sms::resolveDataPath("logs.txt"));
-    sms::AuthService auth(users, sms::resolveDataPath("login_records.txt"));
-    sms::AccountAdmin admin(users);
-    sms::ReportExporter exporter(students, grades, subjects,
-                                 sms::resolveExportRoot(), &log);
-
-    users.load();
-    students.load();
-    classes.load();
-    grades.load();
-    subjects.load();
-
-    if (users.all().empty()) {
-        std::cout << "警告：data/users.txt 为空或不存在，请先导入初始账号。\n";
+int runApplication(const fs::path& directory, const fs::path& chartTemplate) {
+    if (!sms::prepareDataDirectory(directory)) {
+        std::cerr << "无法准备数据文件，请检查课程、成绩和旧数据的格式与读写权限。\n";
+        return 1;
     }
+    const auto file = [&](const std::string& name) { return (directory / name).string(); };
+    sms::UserRepository users(file("users.txt"));
+    sms::StudentRepository students(file("students.txt"));
+    sms::ClassRepository classes(file("classes.txt"));
+    sms::GradeRepository grades(file("scores.txt"));
+    sms::SubjectRepository subjects(file("courses.txt"));
+    sms::OperationLog log(file("logs.txt"));
+    sms::AuthService auth(users, file("login_records.txt"));
+    sms::AccountAdmin admin(users);
+    sms::ReportExporter exporter(students, grades, subjects, file("exports/admin"), &log);
+    sms::GradeMenus gradeMenus(students, grades, subjects, log, directory / "exports", chartTemplate);
+    AdminServices adminServices{admin, auth, grades, students, subjects, classes,
+                               users, exporter, log, directory};
 
-    AdminServices adminServices{admin, auth, grades, students, subjects, exporter, log};
+    if (!adminServices.reload()) {
+        std::cerr << "加载数据失败，请检查 " << directory.string() << " 中的数据文件。\n";
+        return 1;
+    }
+    if (users.all().empty()) {
+        std::cout << "尚无账号，请先用 --init-admin 初始化，或用 --demo 启动演示。\n";
+        return 0;
+    }
 
     for (;;) {
         std::cout << "\n===== 学生成绩管理系统 =====\n"
                   << "  1. 学生登录\n"
                   << "  2. 教师登录\n"
                   << "  3. 管理员登录\n"
-                  << "  0. 退出\n"
-                  << "  提示：修改密码需先登录，登录后在菜单中操作。\n";
+                  << "  0. 退出\n";
         sms::User me;
         switch (askChoice()) {
             case 1:
                 if (doLogin(auth, sms::Role::Student, me, log))
-                    studentMenu(auth, students, me, log);
+                    studentMenu(auth, students, me, log, gradeMenus);
                 break;
             case 2:
                 if (doLogin(auth, sms::Role::Teacher, me, log))
-                    teacherMenu(auth, students, classes, me, log);
+                    teacherMenu(auth, students, classes, me, log, gradeMenus, grades, subjects, directory);
                 break;
             case 3:
-                if (doLogin(auth, sms::Role::Admin, me, log))
-                    adminMenu(adminServices, me);
+                if (doLogin(auth, sms::Role::Admin, me, log) && !adminMenu(adminServices, me)) {
+                    std::cerr << "无法重载数据，请检查数据文件后重新启动。\n";
+                    return 1;
+                }
                 break;
             case 0: std::cout << "再见。\n"; return 0;
             default: std::cout << "无效选项，请输入 0-3。\n"; break;
         }
+    }
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    sms::initConsole();
+    const std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--help" || argc > 3 || (argc == 3 && mode != "--demo" && mode != "--init-admin") ||
+        (mode.rfind("-", 0) == 0 && mode != "--demo" && mode != "--init-admin")) {
+        std::cout << "用法：" << argv[0] << " [数据目录] | --demo [演示目录] | --init-admin [数据目录]\n";
+        return mode == "--help" ? 0 : 1;
+    }
+    try {
+        const fs::path chartTemplate = fs::absolute(argv[0]).parent_path() / "score_distribution.html";
+        if (mode == "--init-admin") return sms::initAdministrator(argc == 3 ? argv[2] : "data") ? 0 : 1;
+        if (mode == "--demo") {
+            const fs::path directory = argc == 3 ? argv[2] : "demo-data";
+            if (!sms::seedDemoData(directory)) {
+                std::cerr << "无法创建演示数据，请使用空目录或之前使用过的演示目录。\n";
+                return 1;
+            }
+            return runApplication(directory, chartTemplate);
+        }
+        return runApplication(mode.empty() ? "data" : mode, chartTemplate);
+    } catch (const std::exception& error) {
+        std::cerr << "程序无法继续：" << error.what() << '\n';
+        return 1;
     }
 }

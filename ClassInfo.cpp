@@ -3,7 +3,7 @@
 #include "Common.h"
 
 #include <fstream>
-#include <sstream>
+#include <algorithm>
 
 namespace sms {
 
@@ -12,7 +12,7 @@ ClassRepository::ClassRepository(std::string path) : path_(std::move(path)) {}
 bool ClassRepository::load() {
     bindings_.clear();
     std::ifstream in(path_);
-    if (!in) return true;  // 没有对照表时允许运行，教师看到全部班级
+    if (!in) return true;  // 没有对照表时，不给任何教师分配班级。
 
     std::string line;
     while (std::getline(in, line)) {
@@ -33,8 +33,12 @@ bool ClassRepository::load() {
 std::vector<std::string> ClassRepository::classesOfTeacher(
     const std::string& teacherId) const {
     std::vector<std::string> out;
-    for (const auto& b : bindings_)
-        if (b.teacherId == teacherId) out.push_back(b.classId);
+    for (const auto& b : bindings_) {
+        if (b.teacherId == teacherId &&
+            std::find(out.begin(), out.end(), b.classId) == out.end()) {
+            out.push_back(b.classId);
+        }
+    }
     return out;
 }
 

@@ -4,7 +4,7 @@
 #include "PasswordHasher.h"
 
 #include <fstream>
-#include <sstream>
+#include <utility>
 
 namespace sms {
 
@@ -47,14 +47,16 @@ bool AccountAdmin::create(const std::string& id, const std::string& name,
     u.salt = PasswordHasher::makeSalt();
     u.pwdHash = PasswordHasher::hash(initialPassword(), u.salt);
 
-    if (!users_.add(u)) {
+    auto pending = users_;
+    if (!pending.add(u)) {
         error = "新增账号失败。";
         return false;
     }
-    if (!users_.save()) {
-        error = "保存失败，请检查 data/users.txt 是否可写。";
+    if (!pending.save()) {
+        error = "保存失败，请检查 users.txt 是否可写。";
         return false;
     }
+    users_ = std::move(pending);
     return true;
 }
 
@@ -124,11 +126,12 @@ bool AccountAdmin::remove(const std::string& id, std::string& error) {
         error = "不能删除超级管理员账号。";
         return false;
     }
-    users_.remove(id);
-    if (!users_.save()) {
-        error = "保存失败，请检查 data/users.txt 是否可写。";
+    auto pending = users_;
+    if (!pending.remove(id) || !pending.save()) {
+        error = "保存失败，请检查 users.txt 是否可写。";
         return false;
     }
+    users_ = std::move(pending);
     return true;
 }
 
@@ -142,11 +145,12 @@ bool AccountAdmin::setActive(const std::string& id, bool active, std::string& er
         error = "不能禁用超级管理员账号。";
         return false;
     }
-    users_.setActive(id, active);
-    if (!users_.save()) {
-        error = "保存失败，请检查 data/users.txt 是否可写。";
+    auto pending = users_;
+    if (!pending.setActive(id, active) || !pending.save()) {
+        error = "保存失败，请检查 users.txt 是否可写。";
         return false;
     }
+    users_ = std::move(pending);
     return true;
 }
 
@@ -156,26 +160,25 @@ bool AccountAdmin::resetPassword(const std::string& id, std::string& error) {
         error = "账号不存在：" + id;
         return false;
     }
-    users_.setPassword(id, initialPassword());
-    if (!users_.save()) {
-        error = "保存失败，请检查 data/users.txt 是否可写。";
+    auto pending = users_;
+    if (!pending.setPassword(id, initialPassword()) || !pending.save()) {
+        error = "保存失败，请检查 users.txt 是否可写。";
         return false;
     }
+    users_ = std::move(pending);
     return true;
 }
 
 int AccountAdmin::resetAllPasswords() {
+    auto pending = users_;
     int count = 0;
-    // 先把 id 拷出来，再逐个改，避免遍历时改动容器
-    std::vector<std::string> targets;
-    for (const auto& u : users_.all())
-        if (u.role != Role::Admin) targets.push_back(u.id);
-
-    for (const auto& id : targets) {
-        users_.setPassword(id, initialPassword());
+    for (const auto& user : users_.all()) {
+        if (user.role == Role::Admin) continue;
+        if (!pending.setPassword(user.id, initialPassword())) return -1;
         ++count;
     }
-    users_.save();
+    if (count > 0 && !pending.save()) return -1;
+    users_ = std::move(pending);
     return count;
 }
 

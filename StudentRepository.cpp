@@ -1,4 +1,5 @@
 #include "Student.h"
+#include "Common.h"
 
 #include <algorithm>
 #include <cctype>
@@ -97,14 +98,13 @@ bool StudentRepository::load() {
 }
 
 bool StudentRepository::save() const {
-    std::ofstream out(path_, std::ios::trunc);
-    if (!out) return false;
+    std::ostringstream out;
     out << "# 学生档案 | id|name|gender|grade|classId|phone\n";
     for (const auto& s : students_) {
         out << s.id << '|' << s.name << '|' << s.gender << '|' << s.grade << '|'
             << s.classId << '|' << s.phone << '\n';
     }
-    return static_cast<bool>(out);
+    return writeTextFile(path_, out.str());
 }
 
 const Student* StudentRepository::find(const std::string& id) const {

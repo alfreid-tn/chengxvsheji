@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include "Student.h"
-#include "Score.h"
+#include "Grade.h"
 
 namespace sms {
 
@@ -21,12 +21,12 @@ struct ScoreDistribution {
 
 // 统计给定学生集合在某门课上的分数段分布；缺该科成绩的学生不计入。
 ScoreDistribution buildCourseDistribution(const std::vector<const Student*>& students,
-                                         const ScoreRepository& scores,
+                                         const GradeRepository& scores,
                                          const std::string& courseId);
 
 // 统计给定学生集合在所有已录入科目上的成绩分布（不区分课程）。
 ScoreDistribution buildAllDistribution(const std::vector<const Student*>& students,
-                                       const ScoreRepository& scores);
+                                       const GradeRepository& scores);
 
 // 控制台打印分布表：每段显示区间、人数、占比和简易柱状条。
 void printDistribution(const ScoreDistribution& d);

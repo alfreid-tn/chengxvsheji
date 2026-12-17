@@ -5,12 +5,13 @@
 #include <vector>
 
 #include "Student.h"
-#include "Score.h"
+#include "Grade.h"
 
 namespace sms {
 
 // 排序方向：降序（成绩高在前）或升序（成绩低在前）
 enum class RankOrder { Desc, Asc };
+enum class RankMetric { Average, Total };
 
 // 一条排名结果
 struct RankEntry {
@@ -27,10 +28,11 @@ struct RankEntry {
 // scores    : 成绩仓储
 // courseId  : 为空表示按总分/平均分排名；非空表示按该单科成绩排名
 // order     : 降序 / 升序
-// 返回按名次排好的结果列表；单科排名只包含该科有成绩的学生。
+// metric 为空科目时决定按平均分或总分排；只给有对应成绩的学生排名。
 std::vector<RankEntry> buildClassRank(const std::vector<const Student*>& students,
-                                      const ScoreRepository& scores,
+                                      const GradeRepository& scores,
                                       const std::string& courseId,
-                                      RankOrder order);
+                                      RankOrder order,
+                                      RankMetric metric = RankMetric::Average);
 
 }  // namespace sms

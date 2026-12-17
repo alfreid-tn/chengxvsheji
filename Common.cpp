@@ -4,7 +4,7 @@
 #include <windows.h>
 #endif
 
-#include <limits>
+#include <filesystem>
 #include <ctime>
 #include <fstream>
 #include <sys/stat.h>
@@ -22,10 +22,7 @@ std::string readLine(const std::string& prompt) {
     std::cout << prompt;
     std::cout.flush();
     std::string line;
-    if (!std::getline(std::cin, line)) {
-        line.clear();
-        std::cin.clear();
-    }
+    if (!std::getline(std::cin, line)) return "";
     return trim(line);
 }
 
@@ -35,6 +32,34 @@ std::string trim(const std::string& s) {
     if (first == std::string::npos) return "";
     const auto last = s.find_last_not_of(ws);
     return s.substr(first, last - first + 1);
+}
+
+std::vector<std::string> splitFields(const std::string& line) {
+    std::vector<std::string> fields(1);
+    for (char ch : line) {
+        if (ch == '|') fields.push_back("");
+        else fields.back() += ch;
+    }
+    return fields;
+}
+
+bool writeTextFile(const std::string& path, const std::string& text) {
+    namespace fs = std::filesystem;
+    const fs::path stage = path + ".writing";
+    std::error_code error;
+    if (!fs::create_directory(stage, error)) return false;
+
+    const auto temporary = stage / "content";
+    std::ofstream output(temporary, std::ios::binary);
+    output << text;
+    output.close();
+    bool saved = false;
+    if (output) {
+        fs::rename(temporary, path, error);
+        saved = !error;
+    }
+    fs::remove_all(stage, error);
+    return saved;
 }
 
 std::string nowTimestamp() {

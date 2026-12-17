@@ -21,7 +21,8 @@ class GradeImporter {
 public:
     GradeImporter(GradeRepository& grades,
                   const StudentRepository& students,
-                  const SubjectRepository& subjects);
+                  const SubjectRepository& subjects,
+                  std::vector<std::string> classIds = {});
 
     GradeImportResult importFromFile(const std::string& path);
 
@@ -29,6 +30,7 @@ private:
     GradeRepository& grades_;
     const StudentRepository& students_;
     const SubjectRepository& subjects_;
+    std::vector<std::string> classIds_;
 };
 
 }  // namespace sms

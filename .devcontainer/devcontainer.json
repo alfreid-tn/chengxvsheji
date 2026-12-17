@@ -1,0 +1,12 @@
+{
+  "name": "grade-manager",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-22.04",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.cpptools"]
+    }
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y build-essential make libssl-dev gdb",
+  "forwardPorts": [],
+  "remoteUser": "vscode"
+}

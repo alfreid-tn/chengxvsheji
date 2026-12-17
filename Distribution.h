@@ -31,4 +31,8 @@ ScoreDistribution buildAllDistribution(const std::vector<const Student*>& studen
 // 控制台打印分布表：每段显示区间、人数、占比和简易柱状条。
 void printDistribution(const ScoreDistribution& d);
 
+// 把分布结果导出为 JS 数据文件（window.DISTRIBUTION = {...}），供 web_ui 页面加载真实数据。
+// 写出成功返回 true；文件无法打开时返回 false，网页回退演示数据。
+bool exportDistributionJs(const ScoreDistribution& d, const std::string& jsPath);
+
 }  // namespace sms

@@ -244,6 +244,11 @@ static void teacherMenu(const User& me,
                 d = buildCourseDistribution(list, scores, cid);
             }
             printDistribution(d);
+            if (exportDistributionJs(d, "web_ui/distribution.js")) {
+                std::cout << "图表数据已导出到 web_ui/distribution.js，可在网页打开查看。\n";
+            } else {
+                std::cout << "图表数据导出失败，网页将使用内置演示数据。\n";
+            }
         } else if (choice == "2") {
             std::string sid = readLine("请输入学生学号：");
             if (!checkField("学号", sid)) continue;

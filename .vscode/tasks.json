@@ -1,0 +1,20 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "type": "shell",
+      "command": "make",
+      "args": ["CXXFLAGS=-g -O2 -Wall -Wextra -Wpedantic"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$gcc",
+      "detail": "Linux 下用 Makefile 编译（带调试符号），自动链接 -lcrypto"
+    }
+  ]
+}

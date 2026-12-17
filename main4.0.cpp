@@ -128,6 +128,14 @@ static RankOrder askRankOrder() {
 
 static int readInt(const std::string& prompt, bool& ok) {
     std::string s = readLine(prompt);
+    if (s.empty()) {
+        ok = false;
+        return 0;
+    }
+    if (!allDigits(s)) {  // 必须纯数字，拦截 "12abc" 这类混合输入
+        ok = false;
+        return 0;
+    }
     try {
         int v = std::stoi(s);
         ok = true;
@@ -138,9 +146,37 @@ static int readInt(const std::string& prompt, bool& ok) {
     }
 }
 
+// 校验学号/课程号等字段：非空且不超长；通过返回 true
+static bool checkField(const std::string& label, const std::string& s) {
+    if (s.empty()) {
+        std::cout << label << "不能为空。\n";
+        return false;
+    }
+    if (tooLong(s)) {
+        std::cout << label << "过长（最多 32 位）。\n";
+        return false;
+    }
+    return true;
+}
+
+// 校验教师是否有权访问指定学生：仅本班学生可访问。
+// 跨班（或档案缺失班级）时给出提示并写一条越权日志，返回 false。
+static bool checkOwnClass(const User& me, const Student* s,
+                          const std::string& targetId,
+                          const std::string& action, LogService& log) {
+    if (s && s->classId == me.classId) return true;
+    std::cout << "无权" << action << "其他班级的学生。\n";
+    log.log(me.id, me.role, "越权尝试" + action + "学生 " + targetId + "（非本班）");
+    return false;
+}
+
 static void teacherMenu(const User& me,
                         StudentRepository& students, CourseRepository& courses,
                         ScoreRepository& scores, LogService& log) {
+    if (me.classId.empty()) {
+        std::cout << "当前教师账号未分配班级，暂无可用操作。\n";
+        return;
+    }
     while (true) {
         std::cout << "\n--- 教师菜单（" << me.name << " / 班级 " << me.classId << "）---\n";
         std::cout << "1. 查看本班成绩  2. 录入/修改成绩  3. 按学号查询\n";
@@ -155,12 +191,10 @@ static void teacherMenu(const User& me,
             for (const Student* s : list) showScores(*s, courses, scores);
         } else if (choice == "3") {
             std::string sid = readLine("请输入要查询的学号：");
+            if (!checkField("学号", sid)) continue;
             const Student* s = students.find(sid);
             if (!s) { std::cout << "找不到该学生。\n"; continue; }
-            if (s->classId != me.classId) {
-                std::cout << "无权查询其他班级的学生。\n";
-                continue;
-            }
+            if (!checkOwnClass(me, s, sid, "查询", log)) continue;
             showScores(*s, courses, scores);
         } else if (choice == "4") {
             auto list = students.byClass(me.classId);
@@ -169,6 +203,7 @@ static void teacherMenu(const User& me,
             printRank(rank, false);
         } else if (choice == "5") {
             std::string cid = readLine("请输入课程编号：");
+            if (!checkField("课程编号", cid)) continue;
             const Course* c = courses.find(cid);
             if (!c) { std::cout << "找不到该课程。\n"; continue; }
             auto list = students.byClass(me.classId);
@@ -179,6 +214,7 @@ static void teacherMenu(const User& me,
             auto list = students.byClass(me.classId);
             if (list.empty()) { std::cout << "本班暂无学生档案。\n"; continue; }
             std::string cid = readLine("课程编号（直接回车统计全部科目）：");
+            if (!cid.empty() && !checkField("课程编号", cid)) continue;
             ScoreDistribution d;
             if (cid.empty()) {
                 d = buildAllDistribution(list, scores);
@@ -189,14 +225,12 @@ static void teacherMenu(const User& me,
             printDistribution(d);
         } else if (choice == "2") {
             std::string sid = readLine("请输入学生学号：");
+            if (!checkField("学号", sid)) continue;
             const Student* s = students.find(sid);
             if (!s) { std::cout << "找不到该学生。\n"; continue; }
-            if (s->classId != me.classId) {
-                std::cout << "无权操作其他班级的学生。\n";
-                log.log(me.id, me.role, "越权尝试操作 " + sid);
-                continue;
-            }
+            if (!checkOwnClass(me, s, sid, "操作", log)) continue;
             std::string cid = readLine("请输入课程编号：");
+            if (!checkField("课程编号", cid)) continue;
             if (!courses.find(cid)) { std::cout << "找不到该课程。\n"; continue; }
             bool ok = false;
             int score = readInt("请输入成绩（0~100）：", ok);
@@ -207,6 +241,8 @@ static void teacherMenu(const User& me,
             }
             std::cout << "已保存 " << sid << " " << cid << " 的成绩：" << score << "\n";
             log.log(me.id, me.role, "录入/修改 " + sid + " " + cid + " 成绩为 " + std::to_string(score));
+        } else if (choice.empty()) {
+            std::cout << "请输入有效选项。\n";
         } else {
             std::cout << "输入无效。\n";
         }
@@ -252,10 +288,13 @@ static void studentMenu(const User& me, StudentRepository& students,
         } else if (choice == "5") {
             if (!s) { std::cout << "暂无本人档案。\n"; continue; }
             std::string cid = readLine("请输入课程编号：");
+            if (!checkField("课程编号", cid)) continue;
             if (!courses.find(cid)) { std::cout << "找不到该课程。\n"; continue; }
             auto list = students.byClass(s->classId);
             auto rank = buildClassRank(list, scores, cid, RankOrder::Desc);
             printRank(rank, true);
+        } else if (choice.empty()) {
+            std::cout << "请输入有效选项。\n";
         } else {
             std::cout << "输入无效。\n";
         }
@@ -276,6 +315,8 @@ static void adminMenu(UserRepository& users, LogService& log) {
         } else if (choice == "2") {
             auto lines = log.allLines();
             for (const auto& l : lines) std::cout << l << "\n";
+        } else if (choice.empty()) {
+            std::cout << "请输入有效选项。\n";
         } else {
             std::cout << "输入无效。\n";
         }
@@ -309,6 +350,7 @@ int main() {
         else if (choice == "2") expected = Role::Teacher;
         else if (choice == "3") expected = Role::Admin;
         else if (choice == "0") break;
+        else if (choice.empty()) { std::cout << "请输入有效选项。\n"; continue; }
         else { std::cout << "输入无效。\n"; continue; }
 
         std::string prompt = expected == Role::Teacher ? "请输入工号："
@@ -316,6 +358,9 @@ int main() {
                                                       : "请输入学号：";
         std::string id = readLine(prompt);
         std::string pwd = readLine("请输入密码：");
+        if (id.empty()) { std::cout << "账号不能为空。\n"; continue; }
+        if (tooLong(id)) { std::cout << "账号过长（最多 32 位）。\n"; continue; }
+        if (pwd.empty()) { std::cout << "密码不能为空。\n"; continue; }
 
         LoginResult r = auth.login(id, pwd, expected);
         if (!r.ok) {

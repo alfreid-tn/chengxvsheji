@@ -19,7 +19,13 @@ std::string trim(const std::string& s);
 // 当前本地时间 "YYYY-MM-DD HH:MM:SS"
 std::string nowTimestamp();
 
+// 紧凑时间戳 "YYYYMMDD_HHMMSS"，用于报表文件名
+std::string nowStamp();
+
 // 数据文件定位：优先 ./data/xxx，其次 ../data/xxx（在 build 目录里运行时）
 std::string resolveDataPath(const std::string& filename);
+
+// 报表根目录定位：优先 ./exports，其次 ../exports；都不存在时返回 ./exports
+std::string resolveExportRoot();
 
 }  // namespace sms

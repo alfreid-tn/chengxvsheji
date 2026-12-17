@@ -1,11 +1,12 @@
 CXXFLAGS ?= -O2 -Wall -Wextra -Wpedantic
+
+# 源码按角色菜单和业务分组。桌面版与控制台一起使用这些业务文件。
+SOURCE_DIRS := console accounts students grades admin common
+INCLUDES := $(addprefix -I,$(SOURCE_DIRS))
+SOURCES := main.cpp $(foreach dir,$(SOURCE_DIRS),$(wildcard $(dir)/*.cpp))
+HEADERS := $(foreach dir,$(SOURCE_DIRS),$(wildcard $(dir)/*.h))
 TARGET := build/grade_manager
-SOURCES := main.cpp AppData.cpp AccountAdmin.cpp AuthService.cpp UserRepository.cpp \
-           StudentRepository.cpp ClassInfo.cpp GradeRepository.cpp GradeImporter.cpp \
-           GradeMenus.cpp Ranking.cpp Distribution.cpp ClassStats.cpp PersonalGradeExport.cpp \
-           ReportExporter.cpp OperationLog.cpp AdminTools.cpp AdminData.cpp BackupService.cpp \
-           LogService.cpp PasswordHasher.cpp InputValidation.cpp Common.cpp
-HEADERS := $(wildcard *.h)
+
 ifeq ($(shell uname -s),Linux)
 LDLIBS += -lcrypto
 endif
@@ -13,27 +14,28 @@ endif
 .PHONY: all
 all: $(TARGET) build/score_distribution.html
 
-$(TARGET): $(SOURCES) $(HEADERS)
+$(TARGET): $(SOURCES) $(HEADERS) Makefile
 	mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 $(SOURCES) $(LDFLAGS) $(LDLIBS) -o $@
+	$(CXX) $(CPPFLAGS) $(INCLUDES) $(CXXFLAGS) -std=c++17 $(SOURCES) $(LDFLAGS) $(LDLIBS) -o $@
 
 build/score_distribution.html: score_distribution.html
 	mkdir -p build
 	cp $< $@
 
-# 独立的 macOS 窗口程序，图形部分用系统自带的 AppKit。
+# macOS 图形界面的单独入口。
 DESKTOP_APP := build/CampusGradeManager.app
 DESKTOP := $(DESKTOP_APP)/Contents/MacOS/CampusGradeManager
-DESKTOP_SOURCES := desktop/ManageMent_gui.mm AppData.cpp AuthService.cpp UserRepository.cpp \
-                   StudentRepository.cpp ClassInfo.cpp AdminData.cpp OperationLog.cpp \
-                   LogService.cpp PasswordHasher.cpp InputValidation.cpp Common.cpp GradeRepository.cpp
+DESKTOP_SOURCES := desktop/ManageMent_gui.mm common/AppData.cpp accounts/AuthService.cpp \
+                   accounts/UserRepository.cpp students/StudentRepository.cpp students/ClassInfo.cpp \
+                   admin/AdminData.cpp admin/OperationLog.cpp admin/LogService.cpp accounts/PasswordHasher.cpp \
+                   common/InputValidation.cpp common/Common.cpp grades/GradeRepository.cpp
 
 .PHONY: desktop
 desktop: $(DESKTOP) $(DESKTOP_APP)/Contents/Info.plist $(DESKTOP_APP)/Contents/Resources/bk.jpg
 
-$(DESKTOP): $(DESKTOP_SOURCES) $(HEADERS)
+$(DESKTOP): $(DESKTOP_SOURCES) $(HEADERS) Makefile
 	mkdir -p "$(@D)"
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -fobjc-arc -I. $(DESKTOP_SOURCES) \
+	$(CXX) $(CPPFLAGS) $(INCLUDES) $(CXXFLAGS) -std=c++17 -fobjc-arc $(DESKTOP_SOURCES) \
 	    -framework AppKit $(LDFLAGS) -o "$@"
 
 $(DESKTOP_APP)/Contents/Info.plist: desktop/Info.plist

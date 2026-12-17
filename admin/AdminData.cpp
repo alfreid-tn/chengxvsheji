@@ -169,15 +169,17 @@ bool readFields(istream& input, ostream& output, const Table& table,
     return true;
 }
 
-bool validPhone(const string& phone) {
-    if (phone.size() < 6 || phone.size() > 15) return false;
-    for (char ch : phone) {
-        if (ch < '0' || ch > '9') return false;
-    }
-    return true;
-}
-
 string validateRow(Kind kind, const vector<string>& row, const vector<Table>& tables) {
+    if (kind == Students) {
+        const Student student{row[0], row[1], row[2], row[3], row[4], row[5]};
+        string error;
+        if (!validateStudent(student, error)) return error;
+        if (findRow(tables[Classes], {student.classId}) == tables[Classes].rows.size()) {
+            return "班级不存在，请先新增班级。";
+        }
+        return "";
+    }
+
     for (size_t i = 0; i < row.size(); ++i) {
         // 班级可暂未分配教师。多个工号用 | 隔开，保存时分行写出。
         if (kind == Classes && i == 1) continue;
@@ -186,15 +188,7 @@ string validateRow(Kind kind, const vector<string>& row, const vector<Table>& ta
         }
     }
 
-    if (kind == Students) {
-        if (findRow(tables[Classes], {row[4]}) == tables[Classes].rows.size()) {
-            return "班级不存在，请先新增班级。";
-        }
-        if (row[2] != "男" && row[2] != "女") return "性别请输入男或女。";
-        if (!validPhone(row[5])) {
-            return "联系方式请输入 6 到 15 位数字。";
-        }
-    } else if (kind == Classes) {
+    if (kind == Classes) {
         if (!row[1].empty()) {
             for (const string& teacher : split(row[1])) {
                 if (teacher.empty() || trim(teacher) != teacher) {
@@ -215,6 +209,26 @@ string validateRow(Kind kind, const vector<string>& row, const vector<Table>& ta
         int score;
         if (!parseIntInRange(row[2], 0, 100, score)) return "成绩请输入 0 到 100 的整数。";
     }
+    return "";
+}
+
+// 控制台和桌面版都用这一步检查并写入新增档案。
+string saveNewStudent(const vector<string>& row, vector<Table>& tables,
+                      const filesystem::path& directory) {
+    Table& students = tables[Students];
+    if (findRow(students, {row[0]}) != students.rows.size()) {
+        return "该学号已存在。";
+    }
+
+    const string error = validateRow(Students, row, tables);
+    if (!error.empty()) return error;
+
+    auto updated = students.rows;
+    updated.push_back(row);
+    if (!saveTable(students, Students, updated, directory)) {
+        return "保存失败，原记录保留。";
+    }
+    students.rows.swap(updated);
     return "";
 }
 
@@ -301,6 +315,12 @@ void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& dir
             // 新增和修改共用录入与校验。修改时保留原编号。
             vector<string> row = key;
             if (!readFields(input, output, table, table.fields.size(), row)) return;
+            if (kind == Students && action == "1") {
+                const string error = saveNewStudent(row, tables, directory);
+                output << (error.empty() ? "操作成功，已保存。" : error) << '\n';
+                record(description, error.empty() ? "成功" : "失败：" + error);
+                continue;
+            }
             const string error = validateRow(kind, row, tables);
             if (!error.empty()) {
                 output << error << '\n';
@@ -344,8 +364,6 @@ bool addStudentRecord(const string& dataDirectory, const User& actor,
         error = "只有管理员可以添加学生档案。";
         return false;
     }
-    if (!validateStudent(student, error)) return false;
-
     const filesystem::path directory(dataDirectory);
     auto tables = dataTables();
     auto& students = tables[Students];
@@ -356,20 +374,11 @@ bool addStudentRecord(const string& dataDirectory, const User& actor,
         return false;
     }
 
-    if (findRow(students, {student.id}) != students.rows.size()) {
-        error = "该学号已存在。";
-        return false;
-    }
     const vector<string> row{student.id, student.name, student.gender,
                              student.grade, student.classId, student.phone};
-    error = validateRow(Students, row, tables);
+    error = saveNewStudent(row, tables, directory);
     if (!error.empty()) return false;
 
-    students.rows.push_back(row);
-    if (!saveTable(students, Students, students.rows, directory)) {
-        error = "保存失败，请检查学生档案文件的写入权限。";
-        return false;
-    }
     LogService audit((directory / "logs.txt").string());
     audit.log(actor.id, actor.role, "学生资料 新增 " + student.id, "成功");
     return true;

@@ -5,7 +5,10 @@
 在仓库根目录执行以下命令。第二条命令指定一个单独的测试数据目录。
 
 ```bash
-c++ -std=c++17 -I. AdminData.cpp AdminTools.cpp BackupService.cpp InputValidation.cpp LogService.cpp PasswordHasher.cpp examples/admin_data_demo.cpp -o /tmp/admin_data_demo
+c++ -std=c++17 -Iadmin -Iaccounts -Istudents -Icommon \
+    admin/AdminData.cpp admin/AdminTools.cpp admin/BackupService.cpp admin/LogService.cpp \
+    accounts/PasswordHasher.cpp common/InputValidation.cpp common/Common.cpp \
+    students/StudentRepository.cpp examples/admin_data_demo.cpp -o /tmp/admin_data_demo
 /tmp/admin_data_demo /tmp/chengxvsheji-admin-demo-data
 ```
 
@@ -30,4 +33,4 @@ macOS 使用系统密码库，无需额外链接。Windows 配置使用系统 BC
 - **操作日志**。使用主程序已有的 `LogService log(resolveDataPath("logs.txt"))`。登录、改密、资料查询或修改、批量导入和导出完成时调用 `log.log(账号, 角色, 操作, 结果)`。失败也要传结果。例如登录失败可使用 `log.log(id, expectedRole, "登录", "失败")`。日志只传账号、操作与结果，密码字段不作为日志内容。管理员维护、备份恢复、日志检索和导出已接入演示菜单。
 - **数据格式**。学生档案沿用 `学号|姓名|性别|年级|班级编号|联系方式`，班级绑定沿用 `班级编号|教师工号`。合并时核对科目和成绩读写，管理员模块采用 `课程编号|课程名称|学分` 与 `学号|课程编号|成绩`。
 
-当前两个组员分支提供了部分接口和调用代码。合并后，使用正式登录菜单复验所有角色和批量操作的日志。
+正式程序在管理员菜单第 12 项进入这些工具。控制台和桌面版添加学生档案共用同一段校验和写入代码。

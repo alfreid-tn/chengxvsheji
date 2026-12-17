@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>班级成绩分数段分布</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+    background: #f0f4f8; color: #1f2d3d; min-height: 100vh;
+  }
+  .topbar {
+    background: linear-gradient(135deg, #2b6cb0, #2c7a7b);
+    color: #fff; padding: 16px 28px;
+  }
+  .topbar .title { font-size: 18px; font-weight: 600; }
+  .topbar .sub { font-size: 13px; opacity: 0.9; margin-top: 4px; }
+  .container { max-width: 960px; margin: 24px auto; padding: 0 20px; }
+  .panel {
+    background: #fff; border-radius: 14px;
+    box-shadow: 0 4px 16px rgba(31,45,61,0.08);
+    padding: 22px; margin-bottom: 20px;
+  }
+  .panel h3 { font-size: 16px; margin-bottom: 16px; color: #2d3748; }
+  .charts { display: flex; gap: 24px; flex-wrap: wrap; }
+  .chart-box { flex: 1; min-width: 280px; }
+
+  /* ===== 柱状图 ===== */
+  .bar-chart {
+    display: flex; align-items: flex-end; gap: 18px;
+    height: 240px; padding: 10px 6px 0; border-bottom: 1px solid #e2e8f0;
+  }
+  .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+  .bar-value { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .bar { width: 70%; border-radius: 6px 6px 0 0; min-height: 2px; }
+  .bar-label { margin-top: 8px; font-size: 13px; color: #4a5568; text-align: center; }
+  .bar-range { font-size: 12px; color: #718096; }
+
+  /* ===== 饼图 ===== */
+  .pie-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  canvas { display: block; }
+  .legend { list-style: none; }
+  .legend li { display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 10px; }
+  .legend .dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .legend .num { color: #4a5568; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+  th { background: #f7fafc; color: #4a5568; font-weight: 600; }
+  tr:nth-child(even) td { background: #fbfdff; }
+  .total { font-weight: 600; }
+  .note { font-size: 12px; color: #718096; margin-top: 12px; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="title">班级成绩分数段分布</div>
+  <div class="sub">分段口径与程序内 Distribution 模块一致：0–59 / 60–69 / 70–79 / 80–89 / 90–100</div>
+</div>
+
+<div class="container">
+
+  <div class="panel">
+    <h3>分数段柱状图（按人数占比）</h3>
+    <div class="charts">
+      <div class="chart-box">
+        <div class="bar-chart" id="barChart"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>分数段饼图</h3>
+    <div class="pie-wrap">
+      <canvas id="pieChart" width="260" height="260"></canvas>
+      <ul class="legend" id="pieLegend"></ul>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>分布数据明细</h3>
+    <table>
+      <thead>
+        <tr><th>分数段</th><th>等级</th><th>人数</th><th>占比</th></tr>
+      </thead>
+      <tbody id="dataTable"></tbody>
+    </table>
+    <div class="note">
+      说明：<span id="dataSource">演示数据为内置样例</span>，共 <span id="totalNote"></span> 份成绩；成绩低于 60 或高于 100 的记录不计入统计。
+      占比 = 该段人数 ÷ 已录入成绩总数。
+    </div>
+  </div>
+
+</div>
+
+<!-- 程序导出的真实数据快照；文件不存在时下方脚本自动回退内置演示数据 -->
+<script src="distribution.js"></script>
+<script>
+// 分段配置：区间、标签、颜色（与 Distribution.cpp 的 bandOf 对应）；颜色固定在此映射
+var bandConfig = [
+  { label: "不及格", range: "0–59",  color: "#e53e3e" },
+  { label: "及格",   range: "60–69", color: "#ed8936" },
+  { label: "中等",   range: "70–79", color: "#ecc94b" },
+  { label: "良好",   range: "80–89", color: "#38a169" },
+  { label: "优秀",   range: "90–100", color: "#2b6cb0" }
+];
+
+var bands = [];
+var total = 0;
+var isReal = false;
+
+var real = window.DISTRIBUTION;
+if (real && real.bands && real.bands.length === bandConfig.length) {
+  // 真实数据：以程序导出的人数/占比为准，颜色按等级名映射
+  isReal = true;
+  total = real.total || 0;
+  bands = real.bands.map(function (rb, i) {
+    var cfg = bandConfig[i];
+    return {
+      label: rb.label || cfg.label,
+      range: rb.range || cfg.range,
+      color: cfg.color,
+      count: rb.count || 0,
+      percent: rb.percent || 0
+    };
+  });
+} else {
+  // 回退：内置演示成绩现场统计
+  var scores = [50, 57, 61, 66, 69, 70, 75, 79, 82, 88, 91, 95];
+
+  // 与 bandOf 相同的归类规则；越界返回 -1 不计入
+  function bandOf(score) {
+    if (score < 0 || score > 100) return -1;
+    if (score < 60) return 0;
+    if (score < 70) return 1;
+    if (score < 80) return 2;
+    if (score < 90) return 3;
+    return 4;
+  }
+
+  var counts = [0, 0, 0, 0, 0];
+  scores.forEach(function (s) {
+    var b = bandOf(s);
+    if (b < 0) return;
+    counts[b]++;
+    total++;
+  });
+  bands = bandConfig.map(function (cfg, i) {
+    var p = total > 0 ? counts[i] * 100 / total : 0;
+    return { label: cfg.label, range: cfg.range, color: cfg.color, count: counts[i], percent: p };
+  });
+}
+
+function percent(i) { return bands[i].percent; }
+
+// ===================== 柱状图 =====================
+var barChart = document.getElementById("barChart");
+var maxCount = Math.max.apply(null, bands.map(function (b) { return b.count; }).concat([1]));
+var barHtml = "";
+for (var i = 0; i < bands.length; i++) {
+  var h = (bands[i].count / maxCount) * 100;  // 相对最高柱归一
+  barHtml +=
+    '<div class="bar-col">' +
+      '<div class="bar-value">' + bands[i].count + ' 人</div>' +
+      '<div class="bar" style="height:' + h + '%;background:' + bands[i].color + ';"></div>' +
+      '<div class="bar-label">' + bands[i].label + '</div>' +
+      '<div class="bar-range">' + bands[i].range + '</div>' +
+    '</div>';
+}
+barChart.innerHTML = barHtml;
+
+// ===================== 饼图（Canvas 原生绘制） =====================
+var canvas = document.getElementById("pieChart");
+var ctx = canvas.getContext("2d");
+var cx = canvas.width / 2, cy = canvas.height / 2, r = 110;
+var start = -Math.PI / 2;  // 从正上方开始
+
+for (var j = 0; j < bands.length; j++) {
+  if (bands[j].count === 0) continue;
+  var slice = (percent(j) / 100) * Math.PI * 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, r, start, start + slice);
+  ctx.closePath();
+  ctx.fillStyle = bands[j].color;
+  ctx.fill();
+  start += slice;
+}
+
+// 图例
+var legend = document.getElementById("pieLegend");
+var legendHtml = "";
+for (var k = 0; k < bands.length; k++) {
+  legendHtml +=
+    '<li><span class="dot" style="background:' + bands[k].color + ';"></span>' +
+    bands[k].label + '（' + bands[k].range + '）' +
+    '<span class="num"> ' + bands[k].count + ' 人 · ' + percent(k).toFixed(1) + '%</span></li>';
+}
+legend.innerHTML = legendHtml;
+
+// ===================== 数据表格 =====================
+var tbody = document.getElementById("dataTable");
+var rows = "";
+for (var m = 0; m < bands.length; m++) {
+  rows +=
+    "<tr><td>" + bands[m].range + "</td><td>" + bands[m].label + "</td><td>" +
+    bands[m].count + "</td><td>" + percent(m).toFixed(1) + "%</td></tr>";
+}
+rows += '<tr class="total"><td colspan="2">合计</td><td>' + total + "</td><td>100.0%</td></tr>";
+tbody.innerHTML = rows;
+
+document.getElementById("totalNote").textContent = total;
+document.getElementById("dataSource").textContent =
+  isReal ? "以下为程序导出的真实录入结果" : "演示数据为内置样例";
+</script>
+
+</body>
+</html>

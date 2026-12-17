@@ -2,12 +2,9 @@
 #include "InputValidation.h"
 #include "LogService.h"
 
-#include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <vector>
 
 using namespace std;
@@ -15,16 +12,14 @@ using namespace std;
 namespace sms {
 namespace {
 
-using Row = vector<string>;
-
 enum Kind { Students, Classes, Courses, Scores };
 
 struct Table {
     string title;
     string filename;
-    Row fields;
+    vector<string> fields;
     size_t keySize;
-    vector<Row> rows;
+    vector<vector<string>> rows;
     vector<string> comments;
 };
 
@@ -34,8 +29,8 @@ string trim(const string& text) {
     return text.substr(start, text.find_last_not_of(" \t\r\n") - start + 1);
 }
 
-Row split(const string& line) {
-    Row fields(1);
+vector<string> split(const string& line) {
+    vector<string> fields(1);
     for (char ch : line) {
         if (ch == '|') fields.push_back("");
         else fields.back() += ch;
@@ -43,7 +38,7 @@ Row split(const string& line) {
     return fields;
 }
 
-void writeRow(ostream& output, const Row& row) {
+void writeRow(ostream& output, const vector<string>& row) {
     for (size_t i = 0; i < row.size(); ++i) {
         if (i > 0) output << '|';
         output << row[i];
@@ -51,9 +46,13 @@ void writeRow(ostream& output, const Row& row) {
     output << '\n';
 }
 
-size_t findRow(const Table& table, const Row& key) {
+size_t findRow(const Table& table, const vector<string>& key) {
     for (size_t i = 0; i < table.rows.size(); ++i) {
-        if (equal(key.begin(), key.end(), table.rows[i].begin())) return i;
+        size_t column = 0;
+        while (column < key.size() && key[column] == table.rows[i][column]) {
+            ++column;
+        }
+        if (column == key.size()) return i;
     }
     return table.rows.size();
 }
@@ -85,15 +84,20 @@ bool loadTable(Table& table, Kind kind, const filesystem::path& directory,
             continue;
         }
 
-        Row row = split(line);
-        if (row.size() != table.fields.size()
-            || any_of(row.begin(), row.begin() + table.keySize,
-                      [](const string& key) { return trim(key).empty(); })) {
+        vector<string> row = split(line);
+        if (row.size() != table.fields.size()) {
             output << table.filename << " 第 " << lineNumber << " 行格式有误。\n";
             return false;
         }
 
-        const Row key(row.begin(), row.begin() + table.keySize);
+        vector<string> key;
+        for (size_t i = 0; i < table.keySize; ++i) {
+            if (trim(row[i]).empty()) {
+                output << table.filename << " 第 " << lineNumber << " 行格式有误。\n";
+                return false;
+            }
+            key.push_back(row[i]);
+        }
         const size_t found = findRow(table, key);
         if (found == table.rows.size()) {
             table.rows.push_back(row);
@@ -116,7 +120,7 @@ bool loadTable(Table& table, Kind kind, const filesystem::path& directory,
     return true;
 }
 
-bool saveTable(const Table& table, Kind kind, const vector<Row>& rows,
+bool saveTable(const Table& table, Kind kind, const vector<vector<string>>& rows,
                const filesystem::path& directory) {
     const auto path = directory / table.filename;
     const auto temporary = directory / (table.filename + ".tmp");
@@ -124,7 +128,7 @@ bool saveTable(const Table& table, Kind kind, const vector<Row>& rows,
     if (!file) return false;
 
     for (const string& comment : table.comments) file << comment << '\n';
-    for (const Row& row : rows) {
+    for (const vector<string>& row : rows) {
         if (kind == Classes) {
             for (const string& teacher : split(row[1])) {
                 writeRow(file, {row[0], teacher});
@@ -135,6 +139,7 @@ bool saveTable(const Table& table, Kind kind, const vector<Row>& rows,
     }
     file.close();
 
+    // 临时文件写完后再替换正式文件，失败时清理临时文件。
     error_code fileError;
     if (file) {
         filesystem::rename(temporary, path, fileError);
@@ -152,7 +157,7 @@ bool readField(istream& input, ostream& output, const string& label, string& val
 }
 
 bool readFields(istream& input, ostream& output, const Table& table,
-                size_t lastField, Row& row) {
+                size_t lastField, vector<string>& row) {
     for (size_t i = row.size(); i < lastField; ++i) {
         string value;
         if (!readField(input, output, table.fields[i], value)) return false;
@@ -161,7 +166,15 @@ bool readFields(istream& input, ostream& output, const Table& table,
     return true;
 }
 
-string validateRow(Kind kind, const Row& row, const vector<Table>& tables) {
+bool validPhone(const string& phone) {
+    if (phone.size() < 6 || phone.size() > 15) return false;
+    for (char ch : phone) {
+        if (ch < '0' || ch > '9') return false;
+    }
+    return true;
+}
+
+string validateRow(Kind kind, const vector<string>& row, const vector<Table>& tables) {
     for (size_t i = 0; i < row.size(); ++i) {
         // 班级可暂未分配教师。多个工号用 | 隔开，保存时分行写出。
         if (kind == Classes && i == 1) continue;
@@ -175,9 +188,7 @@ string validateRow(Kind kind, const Row& row, const vector<Table>& tables) {
             return "班级不存在，请先新增班级。";
         }
         if (row[2] != "男" && row[2] != "女") return "性别请输入男或女。";
-        if (row[5].size() < 6 || row[5].size() > 15
-            || !all_of(row[5].begin(), row[5].end(),
-                       [](unsigned char ch) { return isdigit(ch) != 0; })) {
+        if (!validPhone(row[5])) {
             return "联系方式请输入 6 到 15 位数字。";
         }
     } else if (kind == Classes) {
@@ -206,12 +217,12 @@ string validateRow(Kind kind, const Row& row, const vector<Table>& tables) {
 
 string deletionError(Kind kind, const string& id, const vector<Table>& tables) {
     if (kind == Classes) {
-        for (const Row& student : tables[Students].rows) {
+        for (const vector<string>& student : tables[Students].rows) {
             if (student[4] == id) return "该班仍有学生。请先转班或处理学生档案。";
         }
     } else if (kind == Students || kind == Courses) {
         const size_t column = kind == Students ? 0 : 1;
-        for (const Row& grade : tables[Scores].rows) {
+        for (const vector<string>& grade : tables[Scores].rows) {
             if (grade[column] == id) return "该记录仍关联成绩。请先处理相关成绩。";
         }
     }
@@ -252,7 +263,7 @@ void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& dir
             continue;
         }
 
-        Row key;
+        vector<string> key;
         if (!readFields(input, output, table, table.keySize, key)) return;
         string description = actions[action[0] - '1'];
         for (const string& id : key) description += " " + id;
@@ -274,7 +285,7 @@ void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& dir
             continue;
         }
 
-        vector<Row> changed = table.rows;
+        vector<vector<string>> changed = table.rows;
         if (action == "4") {
             const string reason = deletionError(kind, key[0], tables);
             if (!reason.empty()) {
@@ -282,10 +293,10 @@ void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& dir
                 record(description, "失败：" + reason);
                 continue;
             }
-            changed.erase(next(changed.begin(), index));
+            changed.erase(changed.begin() + index);
         } else {
             // 新增和修改共用录入与校验。修改时保留原编号。
-            Row row = key;
+            vector<string> row = key;
             if (!readFields(input, output, table, table.fields.size(), row)) return;
             const string error = validateRow(kind, row, tables);
             if (!error.empty()) {

@@ -1,17 +1,17 @@
 #pragma once
 
-#include <iosfwd>
+#include <iostream>
 #include <string>
-
+using namespace std;
 namespace sms {
 
 class LogService;
 
 // 正式程序验证管理员身份后，从管理员菜单调用。
 // dataDirectory 应与学生端、教师端使用同一个数据目录。
-bool runAdminDataMenu(const std::string& dataDirectory,
-                      std::istream& input, std::ostream& output,
+bool runAdminDataMenu(const string& dataDirectory,
+                      istream& input, ostream& output,
                       const LogService* audit = nullptr,
-                      const std::string& adminId = "");
+                      const string& adminId = "");
 
 }  // namespace sms

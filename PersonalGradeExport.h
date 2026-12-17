@@ -2,11 +2,9 @@
 
 #include <string>
 #include <vector>
+using namespace std;
 
 namespace sms {
-
-using std::string;
-using std::vector;
 
 // 一行已录入的成绩。导出时会根据学号和课程号筛选。
 struct PersonalGradeRow {

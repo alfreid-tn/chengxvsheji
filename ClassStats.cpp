@@ -1,20 +1,26 @@
 #include "ClassStats.h"
 
+#include <climits>//获取整数类型的取值上限和下限
+
 using namespace std;
 
 namespace sms {
 
 bool calculateClassStats(const vector<int>& scores, ClassStats& result) {
-    if (scores.empty()) {
+    if (scores.empty() || scores.size() > INT_MAX) {
         return false;
     }
 
     const int passingScore = 60;
-    ClassStats stats{};
-    stats.count = scores.size();
+    ClassStats stats;
+    stats.count = (int)scores.size();
     // 用第一条成绩作为最高分和最低分的起点。
     stats.highest = scores[0];
     stats.lowest = scores[0];
+    stats.average = 0.0;
+    stats.passCount = 0;
+    stats.failCount = 0;
+    stats.passRatePercent = 0.0;
 
     double total = 0.0;
     for (int score : scores) {

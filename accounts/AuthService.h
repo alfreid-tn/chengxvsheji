@@ -44,7 +44,7 @@ public:
     static bool isValidNewPassword(const std::string& pwd, std::string& error);
 
 private:
-    void appendRecord(const LoginRecord& rec);
+    void addlogRecord(const LoginRecord& rec);
 
     UserRepository& users_;
     std::string recordPath_;

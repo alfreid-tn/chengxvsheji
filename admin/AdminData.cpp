@@ -1,6 +1,6 @@
 #include "AdminData.h"
-#include "InputValidation.h"
-#include "LogService.h"
+#include "Common.h"
+#include "OperationLog.h"
 #include "Student.h"
 
 #include <filesystem>
@@ -23,12 +23,6 @@ struct Table {
     vector<vector<string>> rows;
     vector<string> comments;
 };
-
-string trim(const string& text) {
-    const auto start = text.find_first_not_of(" \t\r\n");
-    if (start == string::npos) return "";
-    return text.substr(start, text.find_last_not_of(" \t\r\n") - start + 1);
-}
 
 vector<string> split(const string& line) {
     vector<string> fields(1);
@@ -235,10 +229,10 @@ void showRows(const Table& table, ostream& output, size_t first, size_t last) {
 
 void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& directory,
                    istream& input, ostream& output,
-                   const LogService* audit, const string& adminId) {
+                   const OperationLog* audit, const string& adminId) {
     Table& table = tables[kind];
     const auto record = [&](const string& action, const string& result) {
-        if (audit && !audit->log(adminId, Role::Admin, table.title + " " + action, result)) {
+        if (audit && !audit->addlog(adminId, "管理员", table.title + " " + action, result)) {
             output << "操作日志写入失败。\n";
         }
     };
@@ -322,7 +316,7 @@ void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& dir
 }  // namespace
 
 bool runAdminDataMenu(const string& dataDirectory, istream& input, ostream& output,
-                      const LogService* audit, const string& adminId) {
+                      const OperationLog* audit, const string& adminId) {
     const filesystem::path directory(dataDirectory);
     error_code fileError;
     filesystem::create_directories(directory, fileError);
@@ -338,7 +332,13 @@ bool runAdminDataMenu(const string& dataDirectory, istream& input, ostream& outp
         {"成绩", "scores.txt", {"学号", "课程编号", "成绩"}, 2, {}, {}},
     };
     for (size_t i = 0; i < tables.size(); ++i) {
-        if (!loadTable(tables[i], static_cast<Kind>(i), directory, output)) return false;
+        if (!loadTable(tables[i], static_cast<Kind>(i), directory, output)) {
+            if (audit && !audit->addlog(adminId, "管理员", "打开数据维护",
+                                       "失败：无法读取 " + tables[i].filename)) {
+                output << "操作日志写入失败。\n";
+            }
+            return false;
+        }
     }
 
     string choice;

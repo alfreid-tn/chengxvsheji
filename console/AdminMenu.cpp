@@ -2,6 +2,7 @@
 
 #include "AdminTools.h"
 #include "Common.h"
+#include "GradeReview.h"
 #include "MenuCommon.h"
 #include "ReportExporter.h"
 
@@ -17,7 +18,7 @@ AdminMenu::AdminMenu(SchoolData& data, const User& admin)
 bool AdminMenu::run() {
     while (true) {
         showMenu();
-        switch (askChoice()) {
+        switch (askChoice(13)) {
             case 1: listAccounts(); break;
             case 2: addAccount(); break;
             case 3: importAccounts(); break;
@@ -30,11 +31,11 @@ bool AdminMenu::run() {
             case 10: changePassword(data_, admin_); break;
             case 11: showLoginHistory(data_, admin_); break;
             case 12: {
-                const bool restored = runAdminTools(admin_, data_.directory.string(), cin, cout);
+                runAdminTools(admin_, data_.directory.string(), data_.log, cin, cout);
                 if (!data_.load()) return false;
-                if (restored) return true;
                 break;
             }
+            case 13: runGradeReviewMenu(data_, admin_); break;
             case 0: return true;
             default: cout << "无效选项。\n"; break;
         }
@@ -54,7 +55,8 @@ void AdminMenu::showMenu() const {
          << "  9. 导出报表\n"
          << " 10. 修改登录密码\n"
          << " 11. 查看我的登录记录\n"
-         << " 12. 数据维护、日志和备份\n"
+         << " 12. 数据维护与日志\n"
+         << " 13. 查询成绩复核申请\n"
          << "  0. 返回上级\n";
 }
 
@@ -66,7 +68,7 @@ void AdminMenu::listAccounts() const {
         cout << u.id << '\t' << u.name << '\t' << roleToChinese(u.role)
                   << '\t' << (u.active ? "正常" : "已禁用") << '\t' << u.createdAt << '\n';
     }
-    data_.log.append(admin_.id, "管理员", "查看账号列表", "成功");
+    data_.log.addlog(admin_.id, "管理员", "查看账号列表", "成功");
 }
 
 void AdminMenu::addAccount() {
@@ -75,8 +77,10 @@ void AdminMenu::addAccount() {
     if (id.empty()) return;
     const string name = readLine("姓名: ");
     const string roleChoice = readLine("角色 1=学生 2=教师: ");
+    if (!cin) return;
     if (roleChoice != "1" && roleChoice != "2") {
         cout << "角色只能选 1 或 2，已取消。\n";
+        data_.log.addlog(admin_.id, "管理员", "新增账号", "失败：" + id + " 角色无效");
         return;
     }
     const Role role = (roleChoice == "2") ? Role::Teacher : Role::Student;
@@ -84,10 +88,11 @@ void AdminMenu::addAccount() {
     if (accounts_.create(id, name, role, error)) {
         cout << "已创建账号 " << id << "（" << roleToChinese(role)
                   << "），初始密码：" << AccountAdmin::initialPassword() << "\n";
-        data_.log.append(admin_.id, "管理员", "新增账号",
+        data_.log.addlog(admin_.id, "管理员", "新增账号",
               id + " " + name + " " + roleToChinese(role));
     } else {
         cout << "创建失败：" << error << '\n';
+        data_.log.addlog(admin_.id, "管理员", "新增账号", "失败：" + id + " " + error);
     }
 }
 
@@ -96,6 +101,7 @@ void AdminMenu::importAccounts() {
     cout << "名单文件每行格式：id|name|role（role 可写 student/teacher 或 学生/教师）\n";
     const string def = (data_.directory / "account_batch.txt").string();
     const string path = readLine("名单文件路径 [" + def + "]: ");
+    if (!cin) return;
     const BatchResult r = accounts_.importFromFile(path.empty() ? def : path);
 
     cout << "\n批量导入结果：新增 " << r.added << " 个，失败 " << r.failed << " 个\n";
@@ -106,8 +112,9 @@ void AdminMenu::importAccounts() {
         cout << "  ...（还有 " << (r.errors.size() - showLimit) << " 条错误未显示）\n";
     if (r.added > 0)
         cout << "新增账号的初始密码均为：" << AccountAdmin::initialPassword() << "\n";
-    data_.log.append(admin_.id, "管理员", "批量新增账号",
-          "新增 " + to_string(r.added) + " 失败 " + to_string(r.failed));
+    string detail = "新增 " + to_string(r.added) + " 失败 " + to_string(r.failed);
+    if (!r.errors.empty()) detail += "；错误：" + r.errors.front();
+    data_.log.addlog(admin_.id, "管理员", "批量新增账号", detail);
 }
 
 void AdminMenu::removeAccount() {
@@ -122,9 +129,10 @@ void AdminMenu::removeAccount() {
     string error;
     if (accounts_.remove(id, error)) {
         cout << "已删除账号 " << id << "（学生档案保留，不会随之删除）。\n";
-        data_.log.append(admin_.id, "管理员", "删除账号", id);
+        data_.log.addlog(admin_.id, "管理员", "删除账号", id);
     } else {
         cout << "删除失败：" << error << '\n';
+        data_.log.addlog(admin_.id, "管理员", "删除账号", "失败：" + id + " " + error);
     }
 }
 
@@ -137,9 +145,11 @@ void AdminMenu::toggleAccount() {
         if (x.id == id) target = &x;
     if (!target) {
         cout << "账号不存在：" << id << '\n';
+        data_.log.addlog(admin_.id, "管理员", "启用或禁用账号", "失败：账号 " + id + " 不存在");
         return;
     }
     const bool makeActive = !target->active;
+    const string action = makeActive ? "启用账号" : "禁用账号";
     cout << "账号 " << id << " 当前：" << (target->active ? "正常" : "已禁用")
               << "，将改为：" << (makeActive ? "正常" : "已禁用") << '\n';
     const string confirm = readLine("确认？(y/n): ");
@@ -150,10 +160,10 @@ void AdminMenu::toggleAccount() {
     string error;
     if (accounts_.setActive(id, makeActive, error)) {
         cout << "已更新。\n";
-        data_.log.append(admin_.id, "管理员",
-              makeActive ? "启用账号" : "禁用账号", id);
+        data_.log.addlog(admin_.id, "管理员", action, id);
     } else {
         cout << "操作失败：" << error << '\n';
+        data_.log.addlog(admin_.id, "管理员", action, "失败：" + id + " " + error);
     }
 }
 
@@ -170,9 +180,10 @@ void AdminMenu::resetPassword() {
     if (accounts_.resetPassword(id, error)) {
         cout << "已重置，新密码：" << AccountAdmin::initialPassword()
                   << "（已加盐哈希存储）。\n";
-        data_.log.append(admin_.id, "管理员", "重置账号密码", id);
+        data_.log.addlog(admin_.id, "管理员", "重置账号密码", id);
     } else {
         cout << "重置失败：" << error << '\n';
+        data_.log.addlog(admin_.id, "管理员", "重置账号密码", "失败：" + id + " " + error);
     }
 }
 
@@ -187,11 +198,12 @@ void AdminMenu::resetAllPasswords() {
     const int n = accounts_.resetAllPasswords();
     if (n < 0) {
         cout << "重置未保存，请检查 users.txt。\n";
+        data_.log.addlog(admin_.id, "管理员", "重置全部账号密码", "失败：无法保存账号文件");
         return;
     }
     cout << "已重置 " << n << " 个账号，新密码：" << AccountAdmin::initialPassword()
               << "\n";
-    data_.log.append(admin_.id, "管理员", "重置全部账号密码",
+    data_.log.addlog(admin_.id, "管理员", "重置全部账号密码",
           "重置 " + to_string(n) + " 个");
 }
 
@@ -211,7 +223,8 @@ void AdminMenu::exportReports() const {
         const string stamp = nowStamp();
         vector<string> paths;
         string singleReport;
-        switch (askChoice()) {
+        const int choice = askChoice();
+        switch (choice) {
             case 1: paths = exporter.exportAll(stamp); break;
             case 2: singleReport = exporter.exportStudentInfo(stamp); break;
             case 3: singleReport = exporter.exportGradeSheet(stamp); break;
@@ -224,11 +237,14 @@ void AdminMenu::exportReports() const {
         if (!singleReport.empty()) paths.push_back(singleReport);
         if (paths.empty()) {
             cout << "导出失败：请检查 exports 目录是否可写。\n";
-            data_.log.append(admin_.id, "管理员", "导出报表", "失败");
+            data_.log.addlog(admin_.id, "管理员", "导出报表", "失败");
         } else {
             for (const auto& path : paths) cout << "已生成：" << path << '\n';
-            data_.log.append(admin_.id, "管理员", "导出报表",
-                             "生成 " + to_string(paths.size()) + " 个文件，时间戳 " + stamp);
+            string detail = "生成 " + to_string(paths.size()) + " 个文件，时间戳 " + stamp;
+            if (choice == 1 && paths.size() < 5) {
+                detail += "，失败 " + to_string(5 - paths.size()) + " 份";
+            }
+            data_.log.addlog(admin_.id, "管理员", "导出报表", detail);
         }
     }
 }

@@ -27,7 +27,7 @@ LoginResult AuthService::login(const string& id, const string& password, Role ex
         result.ok = true;
         result.user = *user;
     }
-    appendRecord({nowTimestamp(), id, roleToString(expectedRole), result.ok});
+    addlogRecord({nowTimestamp(), id, roleToString(expectedRole), result.ok});
     return result;
 }
 
@@ -63,7 +63,7 @@ bool AuthService::isValidNewPassword(const string& pwd, string& error) {
     return true;
 }
 
-void AuthService::appendRecord(const LoginRecord& record) {
+void AuthService::addlogRecord(const LoginRecord& record) {
     if (record.id.empty() || record.id.find_first_of("|\r\n") != string::npos) return;
     ofstream file(recordPath_, ios::app);
     if (file) {

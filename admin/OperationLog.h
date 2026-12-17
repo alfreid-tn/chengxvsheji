@@ -1,32 +1,39 @@
 #pragma once
-// 操作日志：data/logs.txt
-// 格式：时间|账号|角色|操作|详情（字段内不允许出现 | 和换行，写入时自动替换）
+
+#include "User.h"
+
 #include <string>
 #include <vector>
 
+using namespace std;
+
 namespace sms {
 
+// logs.txt 每行一条：时间|账号|角色|操作|详情
 struct LogEntry {
-    std::string time;
-    std::string userId;
-    std::string role;
-    std::string action;
-    std::string detail;
+    string time;
+    string userId;
+    string role;
+    string action;
+    string detail;
 };
 
 class OperationLog {
 public:
-    explicit OperationLog(std::string path);
+    explicit OperationLog(const string& path);
 
-    // append 为 const：日志按追加方式写文件，不改变对象状态
-    void append(const std::string& userId, const std::string& role,
-                const std::string& action, const std::string& detail) const;
+    bool addlog(const string& userId, const string& role,
+                const string& action, const string& detail = "成功") const;
+    vector<LogEntry> all() const;
 
-    std::vector<LogEntry> all() const;
-    const std::string& path() const { return path_; }
+    bool search(const User& actor, const string& userId, const string& keyword,
+                vector<string>& matches, string& error) const;
+    bool exportTo(const User& actor, const string& userId, const string& keyword,
+                  const string& destination, string& error) const;
+    bool clear(const User& actor, string& error) const;
 
 private:
-    std::string path_;
+    string path_;
 };
 
 }  // namespace sms

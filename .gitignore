@@ -11,4 +11,15 @@ cmake-build-*/
 
 # 正式程序的本地数据和输出
 /data/
-/demo-data/
+/demo-*/
+
+# 本机留存的旧数据与运行记录
+/account_batch.txt
+/classes.txt
+/grade_import.txt
+/grades.txt
+/login_records.txt
+/logs.txt
+/students.txt
+/subjects.txt
+/users.txt

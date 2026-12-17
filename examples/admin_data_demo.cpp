@@ -1,4 +1,7 @@
 #include "AdminTools.h"
+#include "OperationLog.h"
+
+#include <filesystem>
 
 #include <iostream>
 
@@ -16,6 +19,8 @@ int main(int argc, char* argv[]) {
     demoAdmin.role = sms::Role::Admin;
 
     cout << "管理员工具演示，请使用测试数据目录。\n";
-    sms::runAdminTools(demoAdmin, argv[1], cin, cout);
+    const filesystem::path directory(argv[1]);
+    const sms::OperationLog log((directory / "logs.txt").string());
+    sms::runAdminTools(demoAdmin, argv[1], log, cin, cout);
     return 0;
 }

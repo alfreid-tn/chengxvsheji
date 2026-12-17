@@ -7,6 +7,7 @@
 
 #include <exception>
 #include <iostream>
+#include <string>
 
 using namespace std;
 using namespace sms;
@@ -14,13 +15,26 @@ namespace fs = filesystem;
 
 namespace {
 
-void showWelcomeMenu() {
-    cout << "\n===== 学生成绩管理系统 =====\n"
-         << "  1. 学生登录\n"
-         << "  2. 教师登录\n"
-         << "  3. 管理员登录\n"
-         << "  0. 退出\n";
+static void showWelcomeMenu()
+{
+    cout<<"              欢迎登录！\n";
+    cout<<"╔═══════════════════════════════════════════════╗\n";
+    cout<<"║                学生管理系统                   ║\n";
+    cout<<"╠═══════════════════════════════════════════════╣\n";
+    cout<<"║                                               ║\n";
+    cout<<"║            1.学生登录                         ║\n";
+    cout<<"║                                               ║\n";
+    cout<<"║            2.教师登录                         ║\n";
+    cout<<"║                                               ║\n";
+    cout<<"║            3.管理员登录                       ║\n";
+    cout<<"║                                               ║\n";
+    cout<<"║            0.退出当前系统                     ║\n";
+    cout<<"║                                               ║\n";
+    cout<<"╚═══════════════════════════════════════════════╝\n\n";
+    cout<<"请选择您的操作： ";
 }
+
+
 
 int runApplication(const fs::path& directory, const fs::path& chartTemplate) {
     if (!prepareDataDirectory(directory)) {

@@ -113,6 +113,7 @@ BatchResult AccountAdmin::importFromFile(const std::string& path) {
                                     f[0] + "）：" + error);
         }
     }
+    if (!in.eof()) result.errors.push_back("读取名单文件失败：" + path);
     return result;
 }
 

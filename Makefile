@@ -7,10 +7,6 @@ SOURCES := main.cpp $(foreach dir,$(SOURCE_DIRS),$(wildcard $(dir)/*.cpp))
 HEADERS := $(foreach dir,$(SOURCE_DIRS),$(wildcard $(dir)/*.h))
 TARGET := build/grade_manager
 
-ifeq ($(shell uname -s),Linux)
-LDLIBS += -lcrypto
-endif
-
 .PHONY: all
 all: $(TARGET) build/score_distribution.html
 

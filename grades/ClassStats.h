@@ -10,8 +10,8 @@ struct ClassStats {
     int highest;
     int lowest;
     double average;
-    int passCount;
-    int failCount;
+    int passCount;//及格数量
+    int failCount;//不及格数量
     double passRatePercent;
 };
 

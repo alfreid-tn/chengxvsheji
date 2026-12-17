@@ -1,4 +1,4 @@
-#include "ClassStats.h"
+#include "ClassStats.h"//班级单科统计
 
 #include <climits>//获取整数类型的取值上限和下限
 

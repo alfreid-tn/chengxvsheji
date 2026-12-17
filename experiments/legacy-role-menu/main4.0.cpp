@@ -15,7 +15,7 @@
 #include "Score.h"
 #include "AuthService.h"
 #include "PasswordHasher.h"
-#include "LogService.h"
+#include "OperationLog.h"
 #include "Ranking.h"
 #include "Distribution.h"
 
@@ -171,16 +171,16 @@ static bool checkField(const std::string& label, const std::string& s) {
 // 跨班（或档案缺失班级）时给出提示并写一条越权日志，返回 false。
 static bool checkOwnClass(const User& me, const Student* s,
                           const std::string& targetId,
-                          const std::string& action, LogService& log) {
+                          const std::string& action, OperationLog& log) {
     if (s && s->classId == me.classId) return true;
     std::cout << "无权" << action << "其他班级的学生。\n";
-    log.log(me.id, me.role, "越权尝试" + action + "学生 " + targetId + "（非本班）");
+    log.addlog(me.id, roleToChinese(me.role), "越权尝试" + action + "学生 " + targetId + "（非本班）");
     return false;
 }
 
 static void teacherMenu(const User& me,
                         StudentRepository& students, CourseRepository& courses,
-                        ScoreRepository& scores, AuthService& auth, LogService& log) {
+                        ScoreRepository& scores, AuthService& auth, OperationLog& log) {
     if (me.classId.empty()) {
         std::cout << "当前教师账号未分配班级，暂无可用操作。\n";
         return;
@@ -266,14 +266,14 @@ static void teacherMenu(const User& me,
                 continue;
             }
             std::cout << "已保存 " << sid << " " << cid << " 的成绩：" << score << "\n";
-            log.log(me.id, me.role, "录入/修改 " + sid + " " + cid + " 成绩为 " + std::to_string(score));
+            log.addlog(me.id, roleToChinese(me.role), "录入/修改 " + sid + " " + cid + " 成绩为 " + std::to_string(score));
         } else if (choice == "8") {
             std::string oldPwd = readLine("请输入原密码：");
             std::string newPwd = readLine("请输入新密码（6~32 位）：");
             std::string err;
             if (auth.changePassword(me.id, oldPwd, newPwd, err)) {
                 std::cout << "密码修改成功。\n";
-                log.log(me.id, me.role, "修改登录密码");
+                log.addlog(me.id, roleToChinese(me.role), "修改登录密码");
             } else {
                 std::cout << "修改失败：" << err << "\n";
             }
@@ -287,7 +287,7 @@ static void teacherMenu(const User& me,
 
 static void studentMenu(const User& me, StudentRepository& students,
                         CourseRepository& courses, ScoreRepository& scores,
-                        AuthService& auth, LogService& log) {
+                        AuthService& auth, OperationLog& log) {
     const Student* s = students.find(me.id);
     while (true) {
         std::cout << "\n--- 学生菜单（" << me.name + "）---\n";
@@ -306,7 +306,7 @@ static void studentMenu(const User& me, StudentRepository& students,
             std::string err;
             if (auth.changePassword(me.id, oldPwd, newPwd, err)) {
                 std::cout << "密码修改成功。\n";
-                log.log(me.id, me.role, "修改登录密码");
+                log.addlog(me.id, roleToChinese(me.role), "修改登录密码");
             } else {
                 std::cout << "修改失败：" << err << "\n";
             }
@@ -337,7 +337,7 @@ static void studentMenu(const User& me, StudentRepository& students,
     }
 }
 
-static void adminMenu(UserRepository& users, LogService& log) {
+static void adminMenu(const User& actor, UserRepository& users, OperationLog& log) {
     while (true) {
         std::cout << "\n--- 管理员菜单 ---\n";
         std::cout << "1. 查看账号列表  2. 查看操作日志  0. 返回\n";
@@ -349,7 +349,9 @@ static void adminMenu(UserRepository& users, LogService& log) {
                           << "  " << (u.active ? "启用" : "禁用") << "\n";
             }
         } else if (choice == "2") {
-            auto lines = log.allLines();
+            std::vector<std::string> lines;
+            std::string error;
+            if (!log.search(actor, "", "", lines, error)) std::cout << error << "\n";
             for (const auto& l : lines) std::cout << l << "\n";
         } else if (choice.empty()) {
             std::cout << "请输入有效选项。\n";
@@ -374,7 +376,7 @@ int main() {
     seedIfEmpty(users, students, courses, scores);
 
     AuthService auth(users, resolveDataPath("logins.txt"));
-    LogService log(resolveDataPath("logs.txt"));
+    OperationLog log(resolveDataPath("logs.txt"));
 
     while (true) {
         std::cout << "\n===== 学生成绩管理系统 =====\n";
@@ -403,7 +405,7 @@ int main() {
             std::cout << "登录失败：" << r.message << "\n";
             continue;
         }
-        log.log(r.user.id, r.user.role, "登录系统");
+        log.addlog(r.user.id, roleToChinese(r.user.role), "登录系统");
         std::cout << "欢迎，" << r.user.name << "（" << roleToChinese(r.user.role) << "）\n";
 
         switch (r.user.role) {
@@ -414,7 +416,7 @@ int main() {
                 studentMenu(r.user, students, courses, scores, auth, log);
                 break;
             case Role::Admin:
-                adminMenu(users, log);
+                adminMenu(r.user, users, log);
                 break;
             default:
                 break;

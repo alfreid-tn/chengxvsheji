@@ -4,12 +4,12 @@
 
 namespace sms {
 
-int askChoice();
+int askChoice(int maxChoice = 12);
 bool login(SchoolData& data, Role role, User& user);
 void changePassword(SchoolData& data, const User& user);
 void showLoginHistory(SchoolData& data, const User& user);
 
-const CourseDetails* selectCourse(const SubjectRepository& courses);
+const CourseDetails* selectCourse(const SchoolData& data, const User& actor, const string& action);
 void printStudentGrades(const SchoolData& data, const Student& student);
 void importGrades(SchoolData& data, const User& user,
                   const std::vector<std::string>& classIds = {});

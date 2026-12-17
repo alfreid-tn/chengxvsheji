@@ -20,6 +20,6 @@ bool exportPersonalGrades(const vector<PersonalGradeRow>& grades,
                           const string& studentId,
                           const string& courseId,
                           const string& filePath,
-                          string& error);
+                          string& error);//失败时把具体原因写进这个字符串，调用者拿到后显示给用户。
 
 }  // namespace sms

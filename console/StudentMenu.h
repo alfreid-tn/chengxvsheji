@@ -16,7 +16,7 @@ private:
     void showProfile() const;
     void showGrades() const;
     void showRank() const;
-    void exportGrades() const;
+    void exportGrades() const; //处理菜单输入，拿到谁要导出、导出哪一科、保存到哪儿。
 
     SchoolData& data_;
     const User& student_;

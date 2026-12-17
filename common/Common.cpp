@@ -4,10 +4,15 @@
 #include <windows.h>
 #endif
 
+#include <climits>
+#include <cmath>
 #include <filesystem>
+#include <stdexcept>
 #include <ctime>
 #include <fstream>
 #include <sys/stat.h>
+
+using namespace std;
 
 namespace sms {
 
@@ -18,24 +23,24 @@ void initConsole() {
 #endif
 }
 
-std::string readLine(const std::string& prompt) {
-    std::cout << prompt;
-    std::cout.flush();
-    std::string line;
-    if (!std::getline(std::cin, line)) return "";
+string readLine(const string& prompt) {
+    cout << prompt;
+    cout.flush();
+    string line;
+    if (!getline(cin, line)) return "";
     return trim(line);
 }
 
-std::string trim(const std::string& s) {
+string trim(const string& s) {
     const char* ws = " \t\r\n";
     const auto first = s.find_first_not_of(ws);
-    if (first == std::string::npos) return "";
+    if (first == string::npos) return "";
     const auto last = s.find_last_not_of(ws);
     return s.substr(first, last - first + 1);
 }
 
-std::vector<std::string> splitFields(const std::string& line) {
-    std::vector<std::string> fields(1);
+vector<string> splitFields(const string& line) {
+    vector<string> fields(1);
     for (char ch : line) {
         if (ch == '|') fields.push_back("");
         else fields.back() += ch;
@@ -43,14 +48,61 @@ std::vector<std::string> splitFields(const std::string& line) {
     return fields;
 }
 
-bool writeTextFile(const std::string& path, const std::string& text) {
-    namespace fs = std::filesystem;
+bool parseIntInRange(const string& text, int minimum, int maximum, int& value) {
+    size_t first = text.find_first_not_of(" \t\r\n\f\v");
+    if (first == string::npos) return false;
+    const size_t last = text.find_last_not_of(" \t\r\n");
+
+    // 跳过开头的正负号，后面至少要有一位数字。
+    const bool negative = text[first] == '-';
+    if (negative || text[first] == '+') ++first;
+    if (first > last) return false;
+
+    // 先按正数累加，最后再加符号。int 的最小值取绝对值要用更大的类型。
+    long long limit = INT_MAX;
+    if (negative) limit = -(long long)INT_MIN;
+
+    long long number = 0;
+    for (size_t i = first; i <= last; ++i) {
+        const char ch = text[i];
+        if (ch < '0' || ch > '9') return false;
+        const int digit = ch - '0';
+
+        // 先检查下一步是否超出范围，再乘 10、加上这一位。
+        if (number > (limit - digit) / 10) return false;
+        number = number * 10 + digit;
+    }
+
+    if (negative) number = -number;
+    if (number < minimum || number > maximum) return false;
+
+    value = (int)number;
+    return true;
+}
+
+bool parseNonNegativeNumber(const string& text, double& value) {
+    try {
+        size_t end = 0;
+        const double number = stod(text, &end);
+        if (text.find_first_not_of(" \t\r\n", end) != string::npos
+            || !isfinite(number) || number < 0) return false;
+        value = number;
+        return true;
+    } catch (const invalid_argument&) {
+        return false;
+    } catch (const out_of_range&) {
+        return false;
+    }
+}
+
+bool writeTextFile(const string& path, const string& text) {
+    namespace fs = filesystem;
     const fs::path stage = path + ".writing";
-    std::error_code error;
+    error_code error;
     if (!fs::create_directory(stage, error)) return false;
 
     const auto temporary = stage / "content";
-    std::ofstream output(temporary, std::ios::binary);
+    ofstream output(temporary, ios::binary);
     output << text;
     output.close();
     bool saved = false;
@@ -62,45 +114,45 @@ bool writeTextFile(const std::string& path, const std::string& text) {
     return saved;
 }
 
-std::string nowTimestamp() {
-    const std::time_t t = std::time(nullptr);
-    std::tm local{};
+string nowTimestamp() {
+    const time_t t = time(nullptr);
+    tm local{};
 #ifdef _WIN32
     localtime_s(&local, &t);
 #else
     localtime_r(&t, &local);
 #endif
     char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &local);
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &local);
     return buf;
 }
 
-std::string nowStamp() {
-    const std::time_t t = std::time(nullptr);
-    std::tm local{};
+string nowStamp() {
+    const time_t t = time(nullptr);
+    tm local{};
 #ifdef _WIN32
     localtime_s(&local, &t);
 #else
     localtime_r(&t, &local);
 #endif
     char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &local);
+    strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", &local);
     return buf;
 }
 
-std::string resolveExportRoot() {
+string resolveExportRoot() {
     struct stat st;
     if (stat("exports", &st) == 0 && (st.st_mode & S_IFDIR)) return "exports";
     if (stat("../exports", &st) == 0 && (st.st_mode & S_IFDIR)) return "../exports";
     return "exports";
 }
 
-std::string resolveDataPath(const std::string& filename) {
-    const std::string direct = "data/" + filename;
-    std::ifstream probe(direct);
+string resolveDataPath(const string& filename) {
+    const string direct = "data/" + filename;
+    ifstream probe(direct);
     if (probe) return direct;
-    const std::string upper = "../data/" + filename;
-    std::ifstream probe2(upper);
+    const string upper = "../data/" + filename;
+    ifstream probe2(upper);
     if (probe2) return upper;
     return direct;  // 都不存在时回落到 data/，交给调用方创建
 }

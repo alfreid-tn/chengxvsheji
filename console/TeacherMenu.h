@@ -12,9 +12,9 @@ public:
 
 private:
     void showMenu() const;
-    bool hasClasses() const;
+    bool hasClasses(const string& action) const;
     bool teachesClass(const std::string& classId) const;
-    std::string selectClass() const;
+    std::string selectClass(const string& action) const;
 
     void listStudents() const;
     void searchStudents() const;

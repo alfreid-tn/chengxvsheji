@@ -7,8 +7,10 @@
 
 namespace sms {
 
-// 登录成功后传入当前账号。返回 true 表示恢复成功，调用方须重载仓储并重新登录。
-bool runAdminTools(const User& actor, const std::string& dataDirectory,
-                   std::istream& input, std::ostream& output);
+class OperationLog;
+
+// 登录成功后传入当前管理员账号。
+void runAdminTools(const User& actor, const std::string& dataDirectory,
+                   const OperationLog& audit, std::istream& input, std::ostream& output);
 
 }  // namespace sms

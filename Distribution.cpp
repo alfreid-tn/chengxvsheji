@@ -2,6 +2,7 @@
 
 #include <iostream>
 #include <iomanip>
+#include <fstream>
 
 namespace sms {
 
@@ -92,6 +93,29 @@ void printDistribution(const ScoreDistribution& d) {
         for (int i = 0; i < bars; ++i) std::cout << '#';
         std::cout << "\n";
     }
+}
+
+bool exportDistributionJs(const ScoreDistribution& d, const std::string& jsPath) {
+    std::ofstream out(jsPath, std::ios::trunc);
+    if (!out) return false;
+
+    out << "// 由程序自动生成，勿手改\n";
+    out << "window.DISTRIBUTION = {\n";
+    out << "  total: " << d.total << ",\n";
+    out << "  bands: [\n";
+    out << std::fixed << std::setprecision(1);
+    for (size_t i = 0; i < d.bands.size(); ++i) {
+        const Band& b = d.bands[i];
+        double percent = d.total > 0 ? b.count * 100.0 / d.total : 0.0;
+        out << "    { label: \"" << b.label << "\", range: \""
+            << b.minScore << "–" << b.maxScore << "\", count: " << b.count
+            << ", percent: " << percent << " }";
+        if (i + 1 < d.bands.size()) out << ",";
+        out << "\n";
+    }
+    out << "  ]\n";
+    out << "};\n";
+    return out.good();
 }
 
 }  // namespace sms

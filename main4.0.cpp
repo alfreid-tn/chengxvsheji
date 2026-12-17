@@ -71,13 +71,21 @@ static double scoreToGpa(int score) {
     return static_cast<double>(score - 60) / 40.0 * 4.0;
 }
 
+// 展示个人信息时空字段兜底为 "—"，避免打印出空白
+static const std::string& dash(const std::string& v) {
+    static const std::string empty = "—";
+    return v.empty() ? empty : v;
+}
+
 static void showScores(const Student& s, const CourseRepository& courses,
                        const ScoreRepository& scores) {
     int total = 0, n = 0;
     double creditSum = 0.0;   // 已录入科目的学分合计
     double gpaSum = 0.0;      // 单科绩点 × 学分 的累计
     std::cout << std::fixed << std::setprecision(2);
-    std::cout << "学号 " << s.id << "  姓名 " << s.name << "  班级 " << s.classId << "\n";
+    std::cout << "学号 " << s.id << "  姓名 " << s.name
+              << "  性别 " << dash(s.gender) << "  年级 " << dash(s.grade)
+              << "  班级 " << dash(s.classId) << "  电话 " << dash(s.phone) << "\n";
     for (const auto& c : courses.all()) {
         const Score* sc = scores.find(s.id, c.courseId);
         if (sc) {
@@ -172,7 +180,7 @@ static bool checkOwnClass(const User& me, const Student* s,
 
 static void teacherMenu(const User& me,
                         StudentRepository& students, CourseRepository& courses,
-                        ScoreRepository& scores, LogService& log) {
+                        ScoreRepository& scores, AuthService& auth, LogService& log) {
     if (me.classId.empty()) {
         std::cout << "当前教师账号未分配班级，暂无可用操作。\n";
         return;
@@ -180,7 +188,8 @@ static void teacherMenu(const User& me,
     while (true) {
         std::cout << "\n--- 教师菜单（" << me.name << " / 班级 " << me.classId << "）---\n";
         std::cout << "1. 查看本班成绩  2. 录入/修改成绩  3. 按学号查询\n";
-        std::cout << "4. 班级总分/平均分排名  5. 单科排名  6. 分数段分布  0. 返回\n";
+        std::cout << "4. 按姓名/学号检索  5. 班级总分/平均分排名  6. 单科排名\n";
+        std::cout << "7. 分数段分布  8. 修改密码  0. 返回\n";
         std::string choice = readLine("请选择：");
 
         if (choice == "0") return;
@@ -197,11 +206,23 @@ static void teacherMenu(const User& me,
             if (!checkOwnClass(me, s, sid, "查询", log)) continue;
             showScores(*s, courses, scores);
         } else if (choice == "4") {
+            std::string kw = readLine("请输入姓名或学号关键字（直接回车列出本班全部）：");
+            auto list = students.byClass(me.classId);
+            std::vector<const Student*> hits;
+            for (const Student* s : list) {
+                if (kw.empty() ||
+                    s->id.find(kw) != std::string::npos ||
+                    s->name.find(kw) != std::string::npos)
+                    hits.push_back(s);
+            }
+            if (hits.empty()) { std::cout << "本班未检索到匹配学生。\n"; continue; }
+            for (const Student* s : hits) showScores(*s, courses, scores);
+        } else if (choice == "5") {
             auto list = students.byClass(me.classId);
             RankOrder order = askRankOrder();
             auto rank = buildClassRank(list, scores, "", order);
             printRank(rank, false);
-        } else if (choice == "5") {
+        } else if (choice == "6") {
             std::string cid = readLine("请输入课程编号：");
             if (!checkField("课程编号", cid)) continue;
             const Course* c = courses.find(cid);
@@ -210,7 +231,7 @@ static void teacherMenu(const User& me,
             RankOrder order = askRankOrder();
             auto rank = buildClassRank(list, scores, cid, order);
             printRank(rank, true);
-        } else if (choice == "6") {
+        } else if (choice == "7") {
             auto list = students.byClass(me.classId);
             if (list.empty()) { std::cout << "本班暂无学生档案。\n"; continue; }
             std::string cid = readLine("课程编号（直接回车统计全部科目）：");
@@ -241,6 +262,16 @@ static void teacherMenu(const User& me,
             }
             std::cout << "已保存 " << sid << " " << cid << " 的成绩：" << score << "\n";
             log.log(me.id, me.role, "录入/修改 " + sid + " " + cid + " 成绩为 " + std::to_string(score));
+        } else if (choice == "8") {
+            std::string oldPwd = readLine("请输入原密码：");
+            std::string newPwd = readLine("请输入新密码（6~32 位）：");
+            std::string err;
+            if (auth.changePassword(me.id, oldPwd, newPwd, err)) {
+                std::cout << "密码修改成功。\n";
+                log.log(me.id, me.role, "修改登录密码");
+            } else {
+                std::cout << "修改失败：" << err << "\n";
+            }
         } else if (choice.empty()) {
             std::cout << "请输入有效选项。\n";
         } else {
@@ -372,7 +403,7 @@ int main() {
 
         switch (r.user.role) {
             case Role::Teacher:
-                teacherMenu(r.user, students, courses, scores, log);
+                teacherMenu(r.user, students, courses, scores, auth, log);
                 break;
             case Role::Student:
                 studentMenu(r.user, students, courses, scores, auth, log);

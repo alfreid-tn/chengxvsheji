@@ -28,6 +28,9 @@ public:
 
     // 模糊检索：学号或姓名包含关键字即命中（不区分大小写）
     std::vector<const Student*> search(const std::string& keyword) const;
+    std::vector<const Student*> search(const std::string& keyword,
+                                       const std::vector<std::string>& classIds) const;
+    std::vector<const Student*> inClasses(const std::vector<std::string>& classIds) const;
 
     // 教师需求 2：只允许改档案字段，id 不可改（改学号等于换人）
     bool update(const Student& updated);

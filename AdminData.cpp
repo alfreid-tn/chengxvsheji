@@ -1,10 +1,13 @@
 #include "AdminData.h"
 #include "InputValidation.h"
 #include "LogService.h"
+#include "Student.h"
+#include "User.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <vector>
 
 using namespace std;
@@ -324,7 +327,53 @@ void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& dir
     }
 }
 
+vector<Table> dataTables() {
+    return {
+        {"学生资料", "students.txt", {"学号", "姓名", "性别", "年级", "班级编号", "联系方式"}, 1, {}, {}},
+        {"班级", "classes.txt", {"班级编号", "教师工号（可留空，多个用 | 分隔）"}, 1, {}, {}},
+        {"科目", "courses.txt", {"课程编号", "课程名称", "学分"}, 1, {}, {}},
+        {"成绩", "scores.txt", {"学号", "课程编号", "成绩"}, 2, {}, {}},
+    };
+}
+
 }  // namespace
+
+bool addStudentRecord(const string& dataDirectory, const User& actor,
+                      const Student& student, string& error) {
+    if (actor.role != Role::Admin || !actor.active || actor.id.empty()) {
+        error = "只有管理员可以添加学生档案。";
+        return false;
+    }
+    if (!validateStudent(student, error)) return false;
+
+    const filesystem::path directory(dataDirectory);
+    auto tables = dataTables();
+    auto& students = tables[Students];
+    ostringstream details;
+    if (!loadTable(students, Students, directory, details) ||
+        !loadTable(tables[Classes], Classes, directory, details)) {
+        error = trim(details.str());
+        return false;
+    }
+
+    if (findRow(students, {student.id}) != students.rows.size()) {
+        error = "该学号已存在。";
+        return false;
+    }
+    const vector<string> row{student.id, student.name, student.gender,
+                             student.grade, student.classId, student.phone};
+    error = validateRow(Students, row, tables);
+    if (!error.empty()) return false;
+
+    students.rows.push_back(row);
+    if (!saveTable(students, Students, students.rows, directory)) {
+        error = "保存失败，请检查学生档案文件的写入权限。";
+        return false;
+    }
+    LogService audit((directory / "logs.txt").string());
+    audit.log(actor.id, actor.role, "学生资料 新增 " + student.id, "成功");
+    return true;
+}
 
 bool runAdminDataMenu(const string& dataDirectory, istream& input, ostream& output,
                       const LogService* audit, const string& adminId) {
@@ -336,12 +385,7 @@ bool runAdminDataMenu(const string& dataDirectory, istream& input, ostream& outp
         return false;
     }
 
-    vector<Table> tables = {
-        {"学生资料", "students.txt", {"学号", "姓名", "性别", "年级", "班级编号", "联系方式"}, 1, {}, {}},
-        {"班级", "classes.txt", {"班级编号", "教师工号（可留空，多个用 | 分隔）"}, 1, {}, {}},
-        {"科目", "courses.txt", {"课程编号", "课程名称", "学分"}, 1, {}, {}},
-        {"成绩", "scores.txt", {"学号", "课程编号", "成绩"}, 2, {}, {}},
-    };
+    auto tables = dataTables();
     for (size_t i = 0; i < tables.size(); ++i) {
         if (!loadTable(tables[i], static_cast<Kind>(i), directory, output)) return false;
     }

@@ -10,6 +10,7 @@ using namespace std;
 namespace sms {
 namespace {
 
+    //先输出提示语，在再读取一整行到特text；
 bool readLine(istream& input, ostream& output, const string& prompt, string& text) {
     output << prompt;
     return static_cast<bool>(getline(input, text));
@@ -17,7 +18,7 @@ bool readLine(istream& input, ostream& output, const string& prompt, string& tex
 
 void showResult(bool ok, const string& message, const string& error, ostream& output) {
     output << (ok ? message : error) << '\n';
-}
+}//选择输出成功信息还是错误信息
 
 }  // namespace
 
@@ -28,6 +29,7 @@ void runAdminTools(const User& actor, const string& dataDirectory,
         return;
     }
 
+    //准备数据目录
     const filesystem::path directory(dataDirectory);
     error_code fileError;
     filesystem::create_directories(directory, fileError);
@@ -42,6 +44,8 @@ void runAdminTools(const User& actor, const string& dataDirectory,
         }
     };
 
+
+    //主菜单循环
     string choice;
     while (true) {
         output << "\n管理员工具\n"
@@ -67,6 +71,8 @@ void runAdminTools(const User& actor, const string& dataDirectory,
                 const auto destination = directory / "audit_export.txt";
                 const bool ok = audit.exportTo(actor, account, keyword,
                                                destination.string(), error);
+                //导出路径固定为数据目录下的 `audit_export.txt`，每次导出都会覆盖上一次的同名文件（`OperationLog::exportTo`
+                //内部会拒绝目标和源日志 `logs.txt` 指向同一个文件，比如通过符号链接或路径写法绕过）。
                 showResult(ok, "日志已导出到 " + destination.string(), error, output);
                 record("导出操作日志", ok, error);
             }

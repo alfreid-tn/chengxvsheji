@@ -6,17 +6,19 @@
 #include <fstream>
 #include <utility>
 
+using namespace std;
+
 namespace sms {
 
-const std::string& AccountAdmin::initialPassword() {
-    static const std::string pwd = "123456";
+const string& AccountAdmin::initialPassword() {
+    static const string pwd = "123456";
     return pwd;
 }
 
 AccountAdmin::AccountAdmin(UserRepository& users) : users_(users) {}
 
-bool AccountAdmin::create(const std::string& id, const std::string& name,
-                          Role role, std::string& error) {
+bool AccountAdmin::create(const string& id, const string& name,
+                          Role role, string& error) {
     if (id.empty()) {
         error = "账号不能为空。";
         return false;
@@ -25,7 +27,7 @@ bool AccountAdmin::create(const std::string& id, const std::string& name,
         error = "姓名不能为空。";
         return false;
     }
-    if (id.find('|') != std::string::npos || name.find('|') != std::string::npos) {
+    if (id.find('|') != string::npos || name.find('|') != string::npos) {
         error = "账号和姓名不能包含竖线字符 |。";
         return false;
     }
@@ -60,34 +62,31 @@ bool AccountAdmin::create(const std::string& id, const std::string& name,
     return true;
 }
 
-BatchResult AccountAdmin::importFromFile(const std::string& path) {
+BatchResult AccountAdmin::importFromFile(const string& path) {
     BatchResult result;
-    std::ifstream in(path);
+    ifstream in(path);
     if (!in) {
         result.errors.push_back("无法打开名单文件：" + path);
         return result;
     }
 
-    std::string line;
+    string line;
     int lineNo = 0;
-    while (std::getline(in, line)) {
+    while (getline(in, line)) {
         ++lineNo;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         line = trim(line);
         if (line.empty() || line[0] == '#') continue;
 
-        // 切字段
-        std::vector<std::string> f;
-        std::string cur;
-        for (const char ch : line) {
-            if (ch == '|') { f.push_back(trim(cur)); cur.clear(); }
-            else cur.push_back(ch);
+        // 共用字符串分割函数，再去掉各字段首尾空白。
+        vector<string> f = splitFields(line);
+        for (string& field : f) {
+            field = trim(field);
         }
-        f.push_back(trim(cur));
 
         if (f.size() < 3) {
             ++result.failed;
-            result.errors.push_back("第 " + std::to_string(lineNo) +
+            result.errors.push_back("第 " + to_string(lineNo) +
                                     " 行：字段不足，格式应为 id|name|role");
             continue;
         }
@@ -99,17 +98,17 @@ BatchResult AccountAdmin::importFromFile(const std::string& path) {
         }
         if (role == Role::Unknown || role == Role::Admin) {
             ++result.failed;
-            result.errors.push_back("第 " + std::to_string(lineNo) +
+            result.errors.push_back("第 " + to_string(lineNo) +
                                     " 行：角色不合法，只能写 student 或 teacher");
             continue;
         }
 
-        std::string error;
+        string error;
         if (create(f[0], f[1], role, error)) {
             ++result.added;
         } else {
             ++result.failed;
-            result.errors.push_back("第 " + std::to_string(lineNo) + " 行（" +
+            result.errors.push_back("第 " + to_string(lineNo) + " 行（" +
                                     f[0] + "）：" + error);
         }
     }
@@ -117,7 +116,7 @@ BatchResult AccountAdmin::importFromFile(const std::string& path) {
     return result;
 }
 
-bool AccountAdmin::remove(const std::string& id, std::string& error) {
+bool AccountAdmin::remove(const string& id, string& error) {
     const User* u = users_.find(id);
     if (!u) {
         error = "账号不存在：" + id;
@@ -136,7 +135,7 @@ bool AccountAdmin::remove(const std::string& id, std::string& error) {
     return true;
 }
 
-bool AccountAdmin::setActive(const std::string& id, bool active, std::string& error) {
+bool AccountAdmin::setActive(const string& id, bool active, string& error) {
     const User* u = users_.find(id);
     if (!u) {
         error = "账号不存在：" + id;
@@ -155,7 +154,7 @@ bool AccountAdmin::setActive(const std::string& id, bool active, std::string& er
     return true;
 }
 
-bool AccountAdmin::resetPassword(const std::string& id, std::string& error) {
+bool AccountAdmin::resetPassword(const string& id, string& error) {
     const User* u = users_.find(id);
     if (!u) {
         error = "账号不存在：" + id;

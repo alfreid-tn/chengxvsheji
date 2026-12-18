@@ -7,7 +7,6 @@
 #include <climits>
 #include <cmath>
 #include <filesystem>
-#include <stdexcept>
 #include <ctime>
 #include <fstream>
 #include <sys/stat.h>
@@ -29,6 +28,24 @@ string readLine(const string& prompt) {
     string line;
     if (!getline(cin, line)) return "";
     return trim(line);
+}
+
+int askChoice(int maxChoice) {
+    const string text = readLine("请选择: ");
+    if (!cin) return 0;
+    int choice;
+    return parseIntInRange(text, 0, maxChoice, choice) ? choice : -1;
+}
+
+// 账号可含中文或标点，转成固定安全字符后再用作目录名。
+string fileKey(const string& id) {
+    const string digits = "0123456789abcdef";
+    string result;
+    for (unsigned char ch : id) {
+        result += digits[ch / 16];
+        result += digits[ch % 16];
+    }
+    return result;
 }
 
 string trim(const string& s) {
@@ -88,11 +105,16 @@ bool parseNonNegativeNumber(const string& text, double& value) {
             || !isfinite(number) || number < 0) return false;
         value = number;
         return true;
-    } catch (const invalid_argument&) {
-        return false;
-    } catch (const out_of_range&) {
+    } catch (...) {
         return false;
     }
+}
+
+bool sameFile(const string& first, const string& second) {
+    error_code error;
+    if (filesystem::equivalent(first, second, error)) return true;
+    return filesystem::path(first).lexically_normal()
+           == filesystem::path(second).lexically_normal();
 }
 
 bool writeTextFile(const string& path, const string& text) {

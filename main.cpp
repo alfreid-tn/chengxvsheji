@@ -1,12 +1,13 @@
 #include "AdminMenu.h"
 #include "AppData.h"
 #include "Common.h"
-#include "MenuCommon.h"
+#include "Menu.h"
 #include "StudentMenu.h"
 #include "TeacherMenu.h"
 
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <string>
 
 using namespace std;
@@ -55,21 +56,32 @@ int runApplication(const fs::path& directory, const fs::path& chartTemplate) {
     while (true) {
         showWelcomeMenu();
         User user;
+        // 登录成功后，由父类指针管理实际的角色菜单。
+        unique_ptr<Menu> menu;
         switch (askChoice()) {
             case 1:
-                if (login(data, Role::Student, user)) StudentMenu(data, user).run();
+                if (login(data, Role::Student, user)) {
+                    menu = make_unique<StudentMenu>(data, user);
+                }
                 break;
             case 2:
-                if (login(data, Role::Teacher, user)) TeacherMenu(data, user, chartTemplate).run();
+                if (login(data, Role::Teacher, user)) {
+                    menu = make_unique<TeacherMenu>(data, user, chartTemplate);
+                }
                 break;
             case 3:
-                if (login(data, Role::Admin, user) && !AdminMenu(data, user).run()) {
-                    cerr << "无法重载数据，请检查数据文件后重新启动。\n";
-                    return 1;
+                if (login(data, Role::Admin, user)) {
+                    menu = make_unique<AdminMenu>(data, user);
                 }
                 break;
             case 0: cout << "再见。\n"; return 0;
             default: cout << "无效选项，请输入 0-3。\n"; break;
+        }
+
+        // 父类统一运行流程，再通过虚函数调用对应角色的菜单。
+        if (menu && !menu->run()) {
+            cerr << "无法重载数据，请检查数据文件后重新启动。\n";
+            return 1;
         }
     }
 }

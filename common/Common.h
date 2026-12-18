@@ -15,6 +15,12 @@ void initConsole();
 // 安全读取一整行，避免 getline 与 cin >> 混用后读到空行
 string readLine(const string& prompt);
 
+// 读取菜单编号，输入结束时返回 0，非法输入返回 -1。
+int askChoice(int maxChoice = 12);
+
+// 把账号或课程编号转换成可安全用于目录和文件名的字符。
+string fileKey(const string& id);
+
 // 去首尾空白
 string trim(const string& s);
 vector<string> splitFields(const string& line);
@@ -22,6 +28,9 @@ vector<string> splitFields(const string& line);
 // 整段输入必须合法，失败时保留原输出值。
 bool parseIntInRange(const string& text, int minimum, int maximum, int& value);
 bool parseNonNegativeNumber(const string& text, double& value);
+
+// 判断两个文件路径是否指向同一个文件。
+bool sameFile(const string& first, const string& second);
 
 // 先写临时文件，完整写入后再替换正式文件。
 bool writeTextFile(const string& path, const string& text);

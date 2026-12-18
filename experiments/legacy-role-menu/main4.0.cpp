@@ -65,10 +65,20 @@ static void seedIfEmpty(UserRepository& users, StudentRepository& students,
     }
 }
 
-// 单科绩点换算：60 分以下记 0；60~100 线性映射到 0~4.0
+// 按学校的百分制成绩区间换算绩点。
 static double scoreToGpa(int score) {
-    if (score < 60 || score > 100) return 0.0;
-    return static_cast<double>(score - 60) / 40.0 * 4.0;
+    if (score > 100) return 0.0;
+    if (score >= 90) return 4.0;
+    if (score >= 85) return 3.7;
+    if (score >= 81) return 3.3;
+    if (score >= 78) return 3.0;
+    if (score >= 75) return 2.7;
+    if (score >= 71) return 2.3;
+    if (score >= 68) return 2.0;
+    if (score >= 65) return 1.7;
+    if (score >= 61) return 1.3;
+    if (score == 60) return 1.0;
+    return 0.0;
 }
 
 // 展示个人信息时空字段兜底为 "—"，避免打印出空白
@@ -89,13 +99,11 @@ static void showScores(const Student& s, const CourseRepository& courses,
     for (const auto& c : courses.all()) {
         const Score* sc = scores.find(s.id, c.courseId);
         if (sc) {
-            double gpa = scoreToGpa(sc->score);
-            std::cout << "  " << c.courseId << " " << c.name << "：" << sc->score
-                      << "（绩点 " << gpa << "）\n";
+            std::cout << "  " << c.courseId << " " << c.name << "：" << sc->score << '\n';
             total += sc->score;
             ++n;
             creditSum += c.credit;
-            gpaSum += gpa * c.credit;
+            gpaSum += scoreToGpa(sc->score) * c.credit;
         } else {
             std::cout << "  " << c.courseId << " " << c.name << "：未录入\n";
         }

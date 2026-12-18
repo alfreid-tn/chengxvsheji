@@ -1,19 +1,17 @@
 #pragma once
 
 #include "AccountAdmin.h"
-#include "SchoolData.h"
+#include "Menu.h"
 
 namespace sms {
 
-class AdminMenu {
+class AdminMenu : public Menu {
 public:
     AdminMenu(SchoolData& data, const User& admin);
 
-    // 返回 false 表示数据维护后重新加载失败。
-    bool run();
-
 private:
-    void showMenu() const;
+    void showMenu() const override;//重写父类虚函数
+    bool handleChoice(int choice) override;
     void listAccounts() const;
     void addAccount();
     void importAccounts();
@@ -23,8 +21,6 @@ private:
     void resetAllPasswords();
     void exportReports() const;
 
-    SchoolData& data_;
-    const User& admin_;
     AccountAdmin accounts_;
 };
 

@@ -2,8 +2,6 @@
 
 #include "AdminTools.h"
 #include "Common.h"
-#include "GradeReview.h"
-#include "MenuCommon.h"
 #include "ReportExporter.h"
 
 #include <iostream>
@@ -13,51 +11,61 @@ using namespace std;
 namespace sms {
 
 AdminMenu::AdminMenu(SchoolData& data, const User& admin)
-    : data_(data), admin_(admin), accounts_(data.users) {}
+    : Menu(data, admin), accounts_(data.users) {}
 
-bool AdminMenu::run() {
-    while (true) {
-        showMenu();
-        switch (askChoice(13)) {
-            case 1: listAccounts(); break;
-            case 2: addAccount(); break;
-            case 3: importAccounts(); break;
-            case 4: removeAccount(); break;
-            case 5: toggleAccount(); break;
-            case 6: resetPassword(); break;
-            case 7: resetAllPasswords(); break;
-            case 8: importGrades(data_, admin_); break;
-            case 9: exportReports(); break;
-            case 10: changePassword(data_, admin_); break;
-            case 11: showLoginHistory(data_, admin_); break;
-            case 12: {
-                runAdminTools(admin_, data_.directory.string(), data_.log, cin, cout);
-                if (!data_.load()) return false;
-                break;
-            }
-            case 13: runGradeReviewMenu(data_, admin_); break;
-            case 0: return true;
-            default: cout << "无效选项。\n"; break;
+bool AdminMenu::handleChoice(int choice) {
+    switch (choice) {
+        case 1: listAccounts(); break;
+        case 2: addAccount(); break;
+        case 3: importAccounts(); break;
+        case 4: removeAccount(); break;
+        case 5: toggleAccount(); break;
+        case 6: resetPassword(); break;
+        case 7: resetAllPasswords(); break;
+
+        case 8: {
+            runAdminTools(user_, data_.directory.string(), data_.log, cin, cout);
+            if (!data_.load()) return false;
+            break;
         }
+        case 9: importGrades(); break;
+        case 10: openGradeReview(); break;
+
+        case 11: exportReports(); break;
+        case 12: changePassword(); break;
+        case 13: showLoginHistory(); break;
+        default: cout << "无效选项。\n"; break;
     }
+    return true;
 }
 
 void AdminMenu::showMenu() const {
-    cout << "\n===== 超级管理员界面 =====\n"
-         << "  1. 查看全部账号\n"
-         << "  2. 新增单个账号\n"
-         << "  3. 批量新增账号（名单文件）\n"
-         << "  4. 删除账号\n"
-         << "  5. 禁用/启用账号\n"
-         << "  6. 重置某个账号密码\n"
-         << "  7. 重置所有学生/教师密码\n"
-         << "  8. 批量导入成绩\n"
-         << "  9. 导出报表\n"
-         << " 10. 修改登录密码\n"
-         << " 11. 查看我的登录记录\n"
-         << " 12. 数据维护与日志\n"
-         << " 13. 查询成绩复核申请\n"
-         << "  0. 返回上级\n";
+    cout << "\n╔═══════════════════════════════════════════════╗\n"
+         << "║                超级管理员界面                 ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║               【全局账号管理】                ║\n"
+         << "║                1. 查看全部账号                ║\n"
+         << "║                2. 新增单个账号                ║\n"
+         << "║          3. 批量新增账号（名单文件）          ║\n"
+         << "║                  4. 删除账号                  ║\n"
+         << "║               5. 禁用/启用账号                ║\n"
+         << "║              6. 重置某个账号密码              ║\n"
+         << "║           7. 重置所有学生/教师密码            ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║              【数据维护与复核】               ║\n"
+         << "║               8. 数据维护与日志               ║\n"
+         << "║                9. 批量导入成绩                ║\n"
+         << "║             10. 查询成绩复核申请              ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                 【报表导出】                  ║\n"
+         << "║                 11. 导出报表                  ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                 【个人账号】                  ║\n"
+         << "║               12. 修改登录密码                ║\n"
+         << "║             13. 查看我的登录记录              ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                  0. 返回上级                  ║\n"
+         << "╚═══════════════════════════════════════════════╝\n\n";
 }
 
 void AdminMenu::listAccounts() const {
@@ -68,7 +76,7 @@ void AdminMenu::listAccounts() const {
         cout << u.id << '\t' << u.name << '\t' << roleToChinese(u.role)
                   << '\t' << (u.active ? "正常" : "已禁用") << '\t' << u.createdAt << '\n';
     }
-    data_.log.addlog(admin_.id, "管理员", "查看账号列表", "成功");
+    data_.log.addlog(user_.id, "管理员", "查看账号列表", "成功");
 }
 
 void AdminMenu::addAccount() {
@@ -80,7 +88,7 @@ void AdminMenu::addAccount() {
     if (!cin) return;
     if (roleChoice != "1" && roleChoice != "2") {
         cout << "角色只能选 1 或 2，已取消。\n";
-        data_.log.addlog(admin_.id, "管理员", "新增账号", "失败：" + id + " 角色无效");
+        data_.log.addlog(user_.id, "管理员", "新增账号", "失败：" + id + " 角色无效");
         return;
     }
     const Role role = (roleChoice == "2") ? Role::Teacher : Role::Student;
@@ -88,11 +96,11 @@ void AdminMenu::addAccount() {
     if (accounts_.create(id, name, role, error)) {
         cout << "已创建账号 " << id << "（" << roleToChinese(role)
                   << "），初始密码：" << AccountAdmin::initialPassword() << "\n";
-        data_.log.addlog(admin_.id, "管理员", "新增账号",
+        data_.log.addlog(user_.id, "管理员", "新增账号",
               id + " " + name + " " + roleToChinese(role));
     } else {
         cout << "创建失败：" << error << '\n';
-        data_.log.addlog(admin_.id, "管理员", "新增账号", "失败：" + id + " " + error);
+        data_.log.addlog(user_.id, "管理员", "新增账号", "失败：" + id + " " + error);
     }
 }
 
@@ -114,7 +122,7 @@ void AdminMenu::importAccounts() {
         cout << "新增账号的初始密码均为：" << AccountAdmin::initialPassword() << "\n";
     string detail = "新增 " + to_string(r.added) + " 失败 " + to_string(r.failed);
     if (!r.errors.empty()) detail += "；错误：" + r.errors.front();
-    data_.log.addlog(admin_.id, "管理员", "批量新增账号", detail);
+    data_.log.addlog(user_.id, "管理员", "批量新增账号", detail);
 }
 
 void AdminMenu::removeAccount() {
@@ -129,10 +137,10 @@ void AdminMenu::removeAccount() {
     string error;
     if (accounts_.remove(id, error)) {
         cout << "已删除账号 " << id << "（学生档案保留，不会随之删除）。\n";
-        data_.log.addlog(admin_.id, "管理员", "删除账号", id);
+        data_.log.addlog(user_.id, "管理员", "删除账号", id);
     } else {
         cout << "删除失败：" << error << '\n';
-        data_.log.addlog(admin_.id, "管理员", "删除账号", "失败：" + id + " " + error);
+        data_.log.addlog(user_.id, "管理员", "删除账号", "失败：" + id + " " + error);
     }
 }
 
@@ -145,7 +153,7 @@ void AdminMenu::toggleAccount() {
         if (x.id == id) target = &x;
     if (!target) {
         cout << "账号不存在：" << id << '\n';
-        data_.log.addlog(admin_.id, "管理员", "启用或禁用账号", "失败：账号 " + id + " 不存在");
+        data_.log.addlog(user_.id, "管理员", "启用或禁用账号", "失败：账号 " + id + " 不存在");
         return;
     }
     const bool makeActive = !target->active;
@@ -160,10 +168,10 @@ void AdminMenu::toggleAccount() {
     string error;
     if (accounts_.setActive(id, makeActive, error)) {
         cout << "已更新。\n";
-        data_.log.addlog(admin_.id, "管理员", action, id);
+        data_.log.addlog(user_.id, "管理员", action, id);
     } else {
         cout << "操作失败：" << error << '\n';
-        data_.log.addlog(admin_.id, "管理员", action, "失败：" + id + " " + error);
+        data_.log.addlog(user_.id, "管理员", action, "失败：" + id + " " + error);
     }
 }
 
@@ -180,10 +188,10 @@ void AdminMenu::resetPassword() {
     if (accounts_.resetPassword(id, error)) {
         cout << "已重置，新密码：" << AccountAdmin::initialPassword()
                   << "（已加盐哈希存储）。\n";
-        data_.log.addlog(admin_.id, "管理员", "重置账号密码", id);
+        data_.log.addlog(user_.id, "管理员", "重置账号密码", id);
     } else {
         cout << "重置失败：" << error << '\n';
-        data_.log.addlog(admin_.id, "管理员", "重置账号密码", "失败：" + id + " " + error);
+        data_.log.addlog(user_.id, "管理员", "重置账号密码", "失败：" + id + " " + error);
     }
 }
 
@@ -198,12 +206,12 @@ void AdminMenu::resetAllPasswords() {
     const int n = accounts_.resetAllPasswords();
     if (n < 0) {
         cout << "重置未保存，请检查 users.txt。\n";
-        data_.log.addlog(admin_.id, "管理员", "重置全部账号密码", "失败：无法保存账号文件");
+        data_.log.addlog(user_.id, "管理员", "重置全部账号密码", "失败：无法保存账号文件");
         return;
     }
     cout << "已重置 " << n << " 个账号，新密码：" << AccountAdmin::initialPassword()
               << "\n";
-    data_.log.addlog(admin_.id, "管理员", "重置全部账号密码",
+    data_.log.addlog(user_.id, "管理员", "重置全部账号密码",
           "重置 " + to_string(n) + " 个");
 }
 
@@ -237,14 +245,14 @@ void AdminMenu::exportReports() const {
         if (!singleReport.empty()) paths.push_back(singleReport);
         if (paths.empty()) {
             cout << "导出失败：请检查 exports 目录是否可写。\n";
-            data_.log.addlog(admin_.id, "管理员", "导出报表", "失败");
+            data_.log.addlog(user_.id, "管理员", "导出报表", "失败");
         } else {
             for (const auto& path : paths) cout << "已生成：" << path << '\n';
             string detail = "生成 " + to_string(paths.size()) + " 个文件，时间戳 " + stamp;
             if (choice == 1 && paths.size() < 5) {
                 detail += "，失败 " + to_string(5 - paths.size()) + " 份";
             }
-            data_.log.addlog(admin_.id, "管理员", "导出报表", detail);
+            data_.log.addlog(user_.id, "管理员", "导出报表", detail);
         }
     }
 }

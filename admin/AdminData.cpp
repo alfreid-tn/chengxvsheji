@@ -31,7 +31,7 @@ vector<string> split(const string& line) {
         else fields.back() += ch;
     }
     return fields;
-}
+}//保留空字段。`"a||b"` 得到 `{"a", "", "b"}`
 
 void writeRow(ostream& output, const vector<string>& row) {
     for (size_t i = 0; i < row.size(); ++i) {
@@ -39,7 +39,7 @@ void writeRow(ostream& output, const vector<string>& row) {
         output << row[i];
     }
     output << '\n';
-}
+}//把字段用 `|` 拼成一行输出。它同时被两处使用
 
 size_t findRow(const Table& table, const vector<string>& key) {
     for (size_t i = 0; i < table.rows.size(); ++i) {
@@ -52,6 +52,7 @@ size_t findRow(const Table& table, const vector<string>& key) {
     return table.rows.size();
 }
 
+//读取文件
 bool loadTable(Table& table, Kind kind, const filesystem::path& directory,
                ostream& output) {
     const auto path = directory / table.filename;
@@ -227,6 +228,7 @@ void showRows(const Table& table, ostream& output, size_t first, size_t last) {
     for (size_t i = first; i < last; ++i) writeRow(output, table.rows[i]);
 }
 
+//单表维护菜单 `maintainTable`
 void maintainTable(Kind kind, vector<Table>& tables, const filesystem::path& directory,
                    istream& input, ostream& output,
                    const OperationLog* audit, const string& adminId) {

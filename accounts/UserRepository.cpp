@@ -3,7 +3,6 @@
 #include "PasswordHasher.h"
 
 #include <algorithm>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -133,7 +132,7 @@ bool UserRepository::setPassword(const string& id, const string& newPassword) {
         user->salt.swap(salt);
         user->pwdHash.swap(hash);
         return true;
-    } catch (const exception&) {
+    } catch (...) {
         return false;
     }
 }

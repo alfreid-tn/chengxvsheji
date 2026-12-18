@@ -1,44 +1,17 @@
 #include "ReportExporter.h"
 #include "ClassStats.h"
+#include "Ranking.h"
 #include "Common.h"
 
-#include "Common.h"
 #include "OperationLog.h"
 #include "Student.h"
 
 #include <algorithm>
-#include <fstream>
+#include <filesystem>
 #include <iomanip>
 #include <sstream>
-#include <sys/stat.h>
-
-#ifdef _WIN32
-#include <direct.h>
-#endif
-
 namespace sms {
 namespace {
-
-bool dirExists(const std::string& path) {
-    struct stat st;
-    return stat(path.c_str(), &st) == 0 && (st.st_mode & S_IFDIR) != 0;
-}
-
-// 递归创建目录（ASCII 路径，避免 Windows 窄字符流的中文路径问题）
-bool ensureDir(const std::string& path) {
-    if (path.empty()) return false;
-    if (dirExists(path)) return true;
-    const auto pos = path.find_last_of("/\\");
-    if (pos != std::string::npos && pos > 0) {
-        if (!ensureDir(path.substr(0, pos))) return false;
-    }
-#ifdef _WIN32
-    if (_mkdir(path.c_str()) != 0) return dirExists(path);
-#else
-    if (mkdir(path.c_str(), 0755) != 0) return dirExists(path);
-#endif
-    return true;
-}
 
 std::string fmt2(double v) {
     std::ostringstream oss;
@@ -52,14 +25,6 @@ std::string readableTime(const std::string& stamp) {
     return stamp.substr(0, 4) + "-" + stamp.substr(4, 2) + "-" + stamp.substr(6, 2) + " " +
            stamp.substr(9, 2) + ":" + stamp.substr(11, 2) + ":" + stamp.substr(13, 2);
 }
-
-struct StudentRank {
-    std::string id;
-    std::string name;
-    std::string classId;
-    int total = 0;
-    int count = 0;
-};
 
 }  // namespace
 
@@ -88,7 +53,10 @@ std::string ReportExporter::writeReport(const std::string& category,
     const std::string date =
         stamp.substr(0, 4) + "-" + stamp.substr(4, 2) + "-" + stamp.substr(6, 2);
     const std::string dir = exportRoot_ + "/" + date + "/" + category;
-    if (!ensureDir(dir)) return "";
+    // 创建保存报表所需的各级目录。
+    std::error_code error;
+    std::filesystem::create_directories(dir, error);
+    if (error) return "";
     const std::string path = dir + "/" + category + "_" + stamp + ".txt";
     return writeTextFile(path, content) ? path : "";
 }
@@ -145,75 +113,37 @@ std::string ReportExporter::exportRanking(const std::string& stamp) {
         << "生成时间：" << readableTime(stamp) << "\n"
         << "说明：总分/平均分排名按已录入成绩汇总；同分并列名次。\n\n";
 
-    std::vector<StudentRank> rows;
-    for (const auto* student : students_.inClasses(classIds_)) {
-        const auto& s = *student;
-        StudentRank r{s.id, s.name, s.classId, 0, 0};
-        for (const auto& g : grades_.all()) {
-            if (g.studentId == s.id) {
-                r.total += g.score;
-                ++r.count;
-            }
-        }
-        rows.push_back(std::move(r));
-    }
+    const std::vector<const Student*> students = students_.inClasses(classIds_);
 
-    std::vector<StudentRank> ranked;
-    std::vector<std::string> noGrade;
-    for (const auto& r : rows) {
-        if (r.count > 0) ranked.push_back(r);
-        else noGrade.push_back(r.id + " " + r.name);
-    }
-    std::sort(ranked.begin(), ranked.end(), [](const StudentRank& a, const StudentRank& b) {
-        if (a.total != b.total) return a.total > b.total;
-        return a.id < b.id;
-    });
-
+    // 直接复用菜单中的排名函数，导出只负责把排名结果写进报表。
+    const std::vector<RankEntry> ranked =
+        buildClassRank(students, grades_, "", RankOrder::Desc, RankMetric::Total);
     oss << "【总分排名】\n排名|学号|姓名|班级|总分|平均分|已录科目数\n";
-    int lastRank = 0;
-    for (size_t i = 0; i < ranked.size(); ++i) {
-        // 并列名次：与上一名同分则沿用上一名的名次
-        int rank = static_cast<int>(i) + 1;
-        if (i > 0 && ranked[i].total == ranked[i - 1].total) rank = lastRank;
-        lastRank = rank;
-        const auto& r = ranked[i];
-        oss << rank << '|' << r.id << '|' << r.name << '|' << r.classId << '|' << r.total
-            << '|' << fmt2(static_cast<double>(r.total) / r.count) << '|' << r.count << '\n';
+    for (const RankEntry& row : ranked) {
+        const Student& student = *row.student;
+        oss << row.rank << '|' << student.id << '|' << student.name << '|' << student.classId
+            << '|' << row.total << '|' << fmt2(row.average) << '|' << row.courseCount << '\n';
+    }
+
+    std::string noGrade;
+    for (const Student* student : students) {
+        if (grades_.byStudent(student->id).empty()) {
+            if (!noGrade.empty()) noGrade += "、";
+            noGrade += student->id + " " + student->name;
+        }
     }
     if (!noGrade.empty()) {
-        oss << "未录入任何成绩的学生：";
-        for (size_t i = 0; i < noGrade.size(); ++i) {
-            if (i) oss << "、";
-            oss << noGrade[i];
-        }
-        oss << '\n';
+        oss << "未录入任何成绩的学生：" << noGrade << '\n';
     }
 
-    for (const auto& sub : subs) {
-        struct SubRow {
-            std::string id;
-            std::string name;
-            std::string classId;
-            int score;
-        };
-        std::vector<SubRow> list;
-        for (const auto* student : students_.inClasses(classIds_)) {
-            const auto& s = *student;
-            const Grade* g = grades_.find(s.id, sub);
-            if (g) list.push_back({s.id, s.name, s.classId, g->score});
-        }
-        std::sort(list.begin(), list.end(), [](const SubRow& a, const SubRow& b) {
-            if (a.score != b.score) return a.score > b.score;
-            return a.id < b.id;
-        });
+    for (const std::string& sub : subs) {
+        const std::vector<RankEntry> courseRanks =
+            buildClassRank(students, grades_, sub, RankOrder::Desc);
         oss << "\n【单科排名 - " << subjects_.label(sub) << "】\n排名|学号|姓名|班级|成绩\n";
-        int lastSubjectRank = 0;
-        for (size_t i = 0; i < list.size(); ++i) {
-            int rank = static_cast<int>(i) + 1;
-            if (i > 0 && list[i].score == list[i - 1].score) rank = lastSubjectRank;
-            lastSubjectRank = rank;
-            oss << rank << '|' << list[i].id << '|' << list[i].name << '|' << list[i].classId
-                << '|' << list[i].score << '\n';
+        for (const RankEntry& row : courseRanks) {
+            const Student& student = *row.student;
+            oss << row.rank << '|' << student.id << '|' << student.name << '|'
+                << student.classId << '|' << row.courseScore << '\n';
         }
     }
     return writeReport("ranking", stamp, oss.str());
@@ -234,18 +164,14 @@ std::string ReportExporter::exportStatistics(const std::string& stamp) {
     std::sort(classes.begin(), classes.end());
 
     for (const auto& cls : classes) {
-        int studentCount = 0;
+        const std::vector<const Student*> classStudents = students_.inClasses({cls});
+        int studentCount = (int)classStudents.size();
         int gradeCount = 0;
         double sum = 0;
-        for (const auto* student : students_.inClasses(classIds_)) {
-            const auto& s = *student;
-            if (s.classId != cls) continue;
-            ++studentCount;
-            for (const auto& g : grades_.all()) {
-                if (g.studentId == s.id) {
-                    ++gradeCount;
-                    sum += g.score;
-                }
+        for (const Student* student : classStudents) {
+            for (const Grade* grade : grades_.byStudent(student->id)) {
+                ++gradeCount;
+                sum += grade->score;
             }
         }
         oss << "===== 班级：" << cls << " =====\n";
@@ -256,7 +182,7 @@ std::string ReportExporter::exportStatistics(const std::string& stamp) {
 
         for (const auto& sub : subs) {
             std::vector<int> values;
-            for (const auto* student : students_.inClasses({cls})) {
+            for (const Student* student : classStudents) {
                 const Grade* grade = grades_.find(student->id, sub);
                 if (grade) values.push_back(grade->score);
             }

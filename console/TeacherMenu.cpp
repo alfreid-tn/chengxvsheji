@@ -3,8 +3,6 @@
 #include "ClassStats.h"
 #include "Common.h"
 #include "Distribution.h"
-#include "GradeReview.h"
-#include "MenuCommon.h"
 #include "Ranking.h"
 #include "ReportExporter.h"
 
@@ -47,54 +45,62 @@ string readField(const string& label, const string& current) {
 }  // namespace
 
 TeacherMenu::TeacherMenu(SchoolData& data, const User& teacher, const fs::path& chartTemplate)
-    : data_(data), teacher_(teacher), classes_(data.classes.classesOfTeacher(teacher.id)),
+    : Menu(data, teacher), classes_(data.classes.classesOfTeacher(teacher.id)),
       chartTemplate_(chartTemplate) {}
 
-void TeacherMenu::run() {
-    while (true) {
-        showMenu();
-        switch (askChoice(13)) {
-            case 1: listStudents(); break;
-            case 2: searchStudents(); break;
-            case 3: editStudent(); break;
-            case 4: changePassword(data_, teacher_); break;
-            case 5: showLoginHistory(data_, teacher_); break;
-            case 6: recordGrade(); break;
-            case 7: showClassRank(); break;
-            case 8: showClassStats(); break;
-            case 9: showClassDistribution(); break;
-            case 10: importClassGrades(); break;
-            case 11: exportReports(); break;
-            case 12: searchGrades(); break;
-            case 13: runGradeReviewMenu(data_, teacher_); break;
-            case 0: return;
-            default: cout << "无效选项。\n"; break;
-        }
+bool TeacherMenu::handleChoice(int choice) {
+    switch (choice) {
+        case 1: listStudents(); break;
+        case 2: searchStudents(); break;
+        case 3: editStudent(); break;
+        case 4: recordGrade(); break;
+        case 5: importClassGrades(); break;
+        case 6: searchGrades(); break;
+        case 7: openGradeReview(); break;
+        case 8: showClassRank(); break;
+        case 9: showClassStats(); break;
+        case 10: showClassDistribution(); break;
+        case 11: exportReports(); break;
+        case 12: changePassword(); break;
+        case 13: showLoginHistory(); break;
+        default: cout << "无效选项。\n"; break;
     }
+    return true;
 }
 
 void TeacherMenu::showMenu() const {
-    cout << "\n===== 教师界面 =====\n"
-         << "  1. 学生列表\n"
-         << "  2. 按学号/姓名检索学生\n"
-         << "  3. 编辑学生信息\n"
-         << "  4. 修改登录密码\n"
-         << "  5. 查看我的登录记录\n"
-         << "  6. 录入或修改学生成绩\n"
-         << "  7. 班级排名\n"
-         << "  8. 班级单科统计\n"
-         << "  9. 成绩分布（柱状图和饼图）\n"
-         << " 10. 批量导入所辖班级成绩\n"
-         << " 11. 导出所辖班级报表\n"
-         << " 12. 查询所辖班级成绩和绩点\n"
-         << " 13. 成绩复核处理\n"
-         << "  0. 返回上级\n";
+    cout << "\n╔═══════════════════════════════════════════════╗\n"
+         << "║                   教师界面                    ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                 【学生信息】                  ║\n"
+         << "║                  1. 学生列表                  ║\n"
+         << "║            2. 按学号/姓名检索学生             ║\n"
+         << "║                3. 编辑学生信息                ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                 【成绩管理】                  ║\n"
+         << "║             4. 录入或修改学生成绩             ║\n"
+         << "║            5. 批量导入所辖班级成绩            ║\n"
+         << "║          6. 查询所辖班级成绩和总绩点          ║\n"
+         << "║                7. 成绩复核处理                ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                【统计与报表】                 ║\n"
+         << "║                  8. 班级排名                  ║\n"
+         << "║                9. 班级单科统计                ║\n"
+         << "║         10. 成绩分布（柱状图和饼图）          ║\n"
+         << "║             11. 导出所辖班级报表              ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                 【个人账号】                  ║\n"
+         << "║               12. 修改登录密码                ║\n"
+         << "║             13. 查看我的登录记录              ║\n"
+         << "╠═══════════════════════════════════════════════╣\n"
+         << "║                  0. 返回上级                  ║\n"
+         << "╚═══════════════════════════════════════════════╝\n\n";
 }
 
 bool TeacherMenu::hasClasses(const string& action) const {
     if (!classes_.empty()) return true;
     cout << "你尚未分配所辖班级，无法访问班级成绩。\n";
-    data_.log.addlog(teacher_.id, "教师", action, "失败：未分配班级");
+    data_.log.addlog(user_.id, "教师", action, "失败：未分配班级");
     return false;
 }
 
@@ -110,38 +116,38 @@ string TeacherMenu::selectClass(const string& action) const {
     if (classId.empty() || teachesClass(classId)) return classId;
 
     cout << "该班级不在所辖范围内。\n";
-    data_.log.addlog(teacher_.id, "教师", action, "失败：班级 " + classId + " 不在所辖范围");
+    data_.log.addlog(user_.id, "教师", action, "失败：班级 " + classId + " 不在所辖范围");
     return "";
 }
 
 void TeacherMenu::listStudents() const {
     if (classes_.empty()) {
         cout << "你尚未在所辖班级表中被分配班级，无法查看学生。\n";
-        data_.log.addlog(teacher_.id, "教师", "查看学生列表", "失败：未分配班级");
+        data_.log.addlog(user_.id, "教师", "查看学生列表", "失败：未分配班级");
         return;
     }
     cout << "\n---- 学生列表（所辖班级：" << joinClasses(classes_) << "）----\n";
     printStudents(data_.students.inClasses(classes_));
-    data_.log.addlog(teacher_.id, "教师", "查看学生列表", "所辖班级");
+    data_.log.addlog(user_.id, "教师", "查看学生列表", "所辖班级");
 }
 
 void TeacherMenu::searchStudents() const {
     if (classes_.empty()) {
         cout << "你尚未被分配所辖班级，无法检索学生。\n";
-        data_.log.addlog(teacher_.id, "教师", "检索学生资料", "失败：未分配班级");
+        data_.log.addlog(user_.id, "教师", "检索学生资料", "失败：未分配班级");
         return;
     }
     const string key = readLine("关键字（学号或姓名的一部分，直接回车显示全部）: ");
     if (!cin) return;
     cout << "\n---- 检索结果（所辖班级：" << joinClasses(classes_) << "）----\n";
     printStudents(data_.students.search(key, classes_));
-    data_.log.addlog(teacher_.id, "教师", "检索学生资料", "所辖班级");
+    data_.log.addlog(user_.id, "教师", "检索学生资料", "所辖班级");
 }
 
 void TeacherMenu::editStudent() {
     if (classes_.empty()) {
         cout << "你尚未被分配所辖班级，无法编辑学生。\n";
-        data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "失败：未分配班级");
+        data_.log.addlog(user_.id, "教师", "编辑学生信息", "失败：未分配班级");
         return;
     }
     const string id = readLine("要编辑的学生学号（直接回车取消）: ");
@@ -150,12 +156,12 @@ void TeacherMenu::editStudent() {
     const Student* s = data_.students.find(id);
     if (!s) {
         cout << "未找到学号 " << id << " 的学生档案。\n";
-        data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "失败：学号 " + id + " 不存在");
+        data_.log.addlog(user_.id, "教师", "编辑学生信息", "失败：学号 " + id + " 不存在");
         return;
     }
     if (!teachesClass(s->classId)) {
         cout << "该学生（" << s->classId << "）不在你所辖班级内，无权编辑。\n";
-        data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "失败：学号 " + id + " 不在所辖班级");
+        data_.log.addlog(user_.id, "教师", "编辑学生信息", "失败：学号 " + id + " 不在所辖班级");
         return;
     }
 
@@ -178,24 +184,24 @@ void TeacherMenu::editStudent() {
     if (!cin) return;
     if (!teachesClass(updated.classId)) {
         cout << "目标班级不在你所辖班级内，请由管理员调整。\n";
-        data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "失败：学号 " + id + " 的目标班级越权");
+        data_.log.addlog(user_.id, "教师", "编辑学生信息", "失败：学号 " + id + " 的目标班级越权");
         return;
     }
     string error;
     if (!validateStudent(updated, error)) {
         cout << "保存失败：" << error << '\n';
-        data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "失败：学号 " + id + "，" + error);
+        data_.log.addlog(user_.id, "教师", "编辑学生信息", "失败：学号 " + id + "，" + error);
         return;
     }
     auto pending = data_.students;
     if (!pending.update(updated) || !pending.save()) {
         cout << "保存失败，请检查 data/students.txt 是否可写。\n";
-        data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "失败：无法保存学号 " + id);
+        data_.log.addlog(user_.id, "教师", "编辑学生信息", "失败：无法保存学号 " + id);
         return;
     }
     data_.students = std::move(pending);
     cout << "已保存。\n";
-    data_.log.addlog(teacher_.id, "教师", "编辑学生信息", "学号 " + id);
+    data_.log.addlog(user_.id, "教师", "编辑学生信息", "学号 " + id);
 }
 
 void TeacherMenu::recordGrade() {
@@ -205,10 +211,10 @@ void TeacherMenu::recordGrade() {
     const auto* student = data_.students.find(studentId);
     if (!student || !teachesClass(student->classId)) {
         cout << "学号不存在或该学生不在所辖班级内。\n";
-        data_.log.addlog(teacher_.id, "教师", "录分拒绝", "失败：学号 " + studentId + " 不存在或不在所辖班级");
+        data_.log.addlog(user_.id, "教师", "录分拒绝", "失败：学号 " + studentId + " 不存在或不在所辖班级");
         return;
     }
-    const CourseDetails* course = selectCourse(data_, teacher_, "录入或修改成绩");
+    const CourseDetails* course = selectCourse("录入或修改成绩");
     if (!course) return;
     const string target = studentId + " " + course->id;
     const auto* original = data_.grades.find(studentId, course->id);
@@ -220,18 +226,18 @@ void TeacherMenu::recordGrade() {
     int score;
     if (!parseIntInRange(text, 0, 100, score)) {
         cout << "请输入 0 到 100 的整数。\n";
-        data_.log.addlog(teacher_.id, "教师", action, "失败：" + target + "，成绩须为 0 到 100 的整数");
+        data_.log.addlog(user_.id, "教师", action, "失败：" + target + "，成绩须为 0 到 100 的整数");
         return;
     }
     auto pending = data_.grades;
     if (!pending.upsert({studentId, course->id, score}) || !pending.save()) {
         cout << "保存成绩失败，请检查 scores.txt。\n";
-        data_.log.addlog(teacher_.id, "教师", action, "失败：" + target + "，无法保存成绩");
+        data_.log.addlog(user_.id, "教师", action, "失败：" + target + "，无法保存成绩");
         return;
     }
     data_.grades = std::move(pending);
     cout << "成绩已保存：" << score << '\n';
-    data_.log.addlog(teacher_.id, "教师", action, target + " " + oldValue + " -> " + text);
+    data_.log.addlog(user_.id, "教师", action, target + " " + oldValue + " -> " + text);
 }
 
 void TeacherMenu::showClassRank() const {
@@ -241,7 +247,7 @@ void TeacherMenu::showClassRank() const {
     const string choice = readLine("1 总分  2 平均分  3 单科  其他返回：");
     string courseId;
     if (choice == "3") {
-        const CourseDetails* course = selectCourse(data_, teacher_, "查询班级排名");
+        const CourseDetails* course = selectCourse("查询班级排名");
         if (!course) return;
         courseId = course->id;
     } else if (choice != "1" && choice != "2") {
@@ -253,7 +259,7 @@ void TeacherMenu::showClassRank() const {
     const auto metric = choice == "1" ? RankMetric::Total : RankMetric::Average;
     const auto ranked = buildClassRank(data_.students.inClasses({classId}), data_.grades, courseId, order, metric);
 
-    data_.log.addlog(teacher_.id, "教师", "查询班级排名", classId);
+    data_.log.addlog(user_.id, "教师", "查询班级排名", classId);
     if (ranked.empty()) cout << "暂无排名数据。\n";
     else {
         cout << fixed << setprecision(2);
@@ -273,9 +279,9 @@ void TeacherMenu::showClassStats() const {
     const string classId = selectClass("查询班级单科统计");
     if (classId.empty()) return;
 
-    const CourseDetails* course = selectCourse(data_, teacher_, "查询班级单科统计");
+    const CourseDetails* course = selectCourse("查询班级单科统计");
     if (!course) return;
-    data_.log.addlog(teacher_.id, "教师", "查询班级单科统计", classId + " " + course->id);
+    data_.log.addlog(user_.id, "教师", "查询班级单科统计", classId + " " + course->id);
     vector<int> scores;
     for (const auto* student : data_.students.inClasses({classId})) {
         const auto* grade = data_.grades.find(student->id, course->id);
@@ -303,7 +309,7 @@ void TeacherMenu::showClassDistribution() const {
     if (choice == "1") {
         distribution = buildAllDistribution(students, data_.grades);
     } else if (choice == "2") {
-        const CourseDetails* course = selectCourse(data_, teacher_, "导出成绩分布");
+        const CourseDetails* course = selectCourse("导出成绩分布");
         if (!course) return;
         distribution = buildCourseDistribution(students, data_.grades, course->id);
     } else {
@@ -311,31 +317,31 @@ void TeacherMenu::showClassDistribution() const {
     }
     printDistribution(distribution);
     if (distribution.total == 0) {
-        data_.log.addlog(teacher_.id, "教师", "查看成绩分布", classId + " 暂无成绩");
+        data_.log.addlog(user_.id, "教师", "查看成绩分布", classId + " 暂无成绩");
         return;
     }
 
-    const auto folder = data_.directory / "exports" / "teachers" / fileKey(teacher_.id) / "charts";
+    const auto folder = data_.directory / "exports" / "teachers" / fileKey(user_.id) / "charts";
     error_code error;
     fs::create_directories(folder, error);
     const auto output = folder / "score_distribution.html";
     if (!error) fs::copy_file(chartTemplate_, output, fs::copy_options::overwrite_existing, error);
     if (error || !exportDistributionJs(distribution, (folder / "distribution.js").string())) {
         cout << "图表文件导出失败，请检查模板和导出目录。\n";
-        data_.log.addlog(teacher_.id, "教师", "导出成绩分布", "失败：" + classId + " 图表无法写入");
+        data_.log.addlog(user_.id, "教师", "导出成绩分布", "失败：" + classId + " 图表无法写入");
         return;
     }
     cout << "用浏览器打开：" << output.string() << '\n';
-    data_.log.addlog(teacher_.id, "教师", "导出成绩分布", classId);
+    data_.log.addlog(user_.id, "教师", "导出成绩分布", classId);
 }
 
 void TeacherMenu::importClassGrades() {
-    if (hasClasses("批量导入成绩")) importGrades(data_, teacher_, classes_);
+    if (hasClasses("批量导入成绩")) importGrades(classes_);
 }
 
 void TeacherMenu::exportReports() const {
     if (!hasClasses("导出所辖班级报表")) return;
-    const auto folder = data_.directory / "exports" / "teachers" / fileKey(teacher_.id);
+    const auto folder = data_.directory / "exports" / "teachers" / fileKey(user_.id);
     ReportExporter exporter(data_.students, data_.grades, data_.courses, folder.string(), nullptr, classes_);
     const auto files = exporter.exportAll(nowStamp());
     for (const auto& file : files) cout << "已生成：" << file << '\n';
@@ -344,7 +350,7 @@ void TeacherMenu::exportReports() const {
         cout << "部分或全部报表生成失败，请检查导出目录。\n";
         detail += "，失败 " + to_string(4 - files.size()) + " 份";
     }
-    data_.log.addlog(teacher_.id, "教师", "导出所辖班级报表", detail);
+    data_.log.addlog(user_.id, "教师", "导出所辖班级报表", detail);
 }
 
 void TeacherMenu::searchGrades() const {
@@ -354,8 +360,8 @@ void TeacherMenu::searchGrades() const {
 
     const auto students = data_.students.search(key, classes_);
     if (students.empty()) cout << "所辖班级中没有匹配的学生。\n";
-    for (const auto* student : students) printStudentGrades(data_, *student);
-    data_.log.addlog(teacher_.id, "教师", "查询学生成绩", "匹配 " + to_string(students.size()) + " 人");
+    for (const auto* student : students) printStudentGrades(*student);
+    data_.log.addlog(user_.id, "教师", "查询学生成绩", "匹配 " + to_string(students.size()) + " 人");
 }
 
 }  // namespace sms

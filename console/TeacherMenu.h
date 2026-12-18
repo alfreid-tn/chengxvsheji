@@ -1,17 +1,17 @@
 #pragma once
 
-#include "SchoolData.h"
+#include "Menu.h"
 
 namespace sms {
 
-class TeacherMenu {
+class TeacherMenu : public Menu {
 public:
     TeacherMenu(SchoolData& data, const User& teacher,
                 const std::filesystem::path& chartTemplate);
-    void run();
 
 private:
-    void showMenu() const;
+    void showMenu() const override;
+    bool handleChoice(int choice) override;
     bool hasClasses(const string& action) const;
     bool teachesClass(const std::string& classId) const;
     std::string selectClass(const string& action) const;
@@ -27,8 +27,6 @@ private:
     void exportReports() const;
     void searchGrades() const;
 
-    SchoolData& data_;
-    const User& teacher_;
     const std::vector<std::string> classes_;
     const std::filesystem::path chartTemplate_;
 };

@@ -1,7 +1,7 @@
 #include "GradeReview.h"
 
 #include "Common.h"
-#include "MenuCommon.h"
+#include "SchoolData.h"
 
 #include <fstream>
 #include <iostream>

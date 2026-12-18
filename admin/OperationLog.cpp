@@ -24,7 +24,7 @@ string makeLine(const string& userId, const string& role,
 }
 
 bool readLines(const string& path, vector<string>& lines) {
-    ifstream file(path);
+    ifstream file(path);// 打开日志文件。
     if (!file) {
         // 第一次使用时日志可能还不存在。读取失败和空日志要区分。
         error_code error;
@@ -107,12 +107,8 @@ bool OperationLog::exportTo(const User& actor, const string& userId,
     vector<string> matches;
     if (!search(actor, userId, keyword, matches, error)) return false;
 
-    // 拒绝同一路径、符号链接等指向原日志的路径。
-    error_code pathError;
-    if (destination.empty()
-        || filesystem::equivalent(path_, destination, pathError)
-        || filesystem::path(path_).lexically_normal()
-           == filesystem::path(destination).lexically_normal()) {
+    // 导出目标必须是独立文件，统一由公共函数检查。
+    if (destination.empty() || sameFile(path_, destination)) {
         error = "请指定独立的日志导出文件。";
         return false;
     }
